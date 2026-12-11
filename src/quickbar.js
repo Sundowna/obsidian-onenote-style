@@ -131,13 +131,17 @@ export class QuickBar {
   update() {
     const bar = this.el;
     const editor = this.enabled && bar ? this.target() : null;
-    const cm = editor && editor.cm;
-    if (!cm || !cm.coordsAtPos) return this.hide();
+    // In a table cell the selection lives in the cell's own small editor (activeCM); the
+    // note's editor (cm) then only has a cursor at the table. The note's editor still
+    // gives the scrolling page.
+    const note = editor && editor.cm;
+    const cm = editor && (editor.activeCM || note);
+    if (!cm || !cm.coordsAtPos || !note || !note.scrollDOM) return this.hide();
 
     const sel = cm.state.selection.main;
     const start = cm.coordsAtPos(sel.from, 1);
     const end = cm.coordsAtPos(sel.to, -1);
-    const page = cm.scrollDOM.getBoundingClientRect();
+    const page = note.scrollDOM.getBoundingClientRect();
     const text = cm.contentDOM.getBoundingClientRect();
     // A selection end that is scrolled out of view has no coordinates.
     const top = start ? Math.max(start.top, page.top) : page.top;

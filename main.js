@@ -3029,12 +3029,13 @@ var QuickBar = class {
   update() {
     const bar = this.el;
     const editor = this.enabled && bar ? this.target() : null;
-    const cm = editor && editor.cm;
-    if (!cm || !cm.coordsAtPos) return this.hide();
+    const note = editor && editor.cm;
+    const cm = editor && (editor.activeCM || note);
+    if (!cm || !cm.coordsAtPos || !note || !note.scrollDOM) return this.hide();
     const sel = cm.state.selection.main;
     const start = cm.coordsAtPos(sel.from, 1);
     const end = cm.coordsAtPos(sel.to, -1);
-    const page = cm.scrollDOM.getBoundingClientRect();
+    const page = note.scrollDOM.getBoundingClientRect();
     const text = cm.contentDOM.getBoundingClientRect();
     const top = start ? Math.max(start.top, page.top) : page.top;
     const bottom = end ? Math.min(end.bottom, page.bottom) : page.bottom;

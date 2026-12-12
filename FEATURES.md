@@ -23,5 +23,8 @@ tabs, Quick Bar, settings, commands) still has to be inventoried here.
 - F-010 The setting "AI tags" removes the AI buttons from the Quick Bar and leaves the formatting buttons — `aitags.e2e.mjs: F-010`
 - F-011 Reading view shows tags too, with the same chip — `aitags.e2e.mjs: F-011`
 - F-012 "Clear formatting" also takes an AI tag off; coloured `<span>` text inside a tag is left alone when the tag is removed — `ai-tags.test.js`
+- F-013 In a table cell an AI button tags the selected word, shows pressed, and keeps the selection and the Quick Bar; another button replaces the tag, the same one takes it off — `table.e2e.mjs: F-013`
+- F-014 A tagged word in a table cell shows its chip and underline and never HTML, with the cursor in the cell and after leaving it — `table.e2e.mjs: F-014`
+- F-015 "Other instruction..." in a table cell stores the typed line in the tag of the selected word — `table.e2e.mjs: F-015`
 
 ## Removed

@@ -130,4 +130,67 @@ describe('quick bar in a table', () => {
     await press('[data-action="copy"]');
     expect(await browser.execute(() => window.electron.clipboard.readText())).toBe('Manager');
   });
+
+  // --- AI tags ---
+  const TAG = (action, note) => `<span data-ai="${action}"${note ? ` data-ai-note="${note}"` : ''}>Manager</span>`;
+  const pressed = () => browser.execute(() => [...document.querySelectorAll('.onenote-quick-bar button[data-ai][aria-pressed="true"]')].map((b) => b.dataset.ai));
+  /** How the tagged word shows in the table: its chip (the plugin's, or the one styles.css draws) and whether raw HTML is visible. */
+  const shownInTable = () => browser.execute(() => {
+    const table = document.querySelector('.markdown-source-view .cm-table-widget, .markdown-source-view table');
+    const own = table.querySelector('.onenote-ai-chip');
+    const span = table.querySelector('span[data-ai]');
+    const css = span ? getComputedStyle(span, '::before') : null;
+    return {
+      html: table.textContent.includes('<span'),
+      chip: own ? own.textContent : css && css.content !== 'none' ? css.content.replace(/" attr\([^)]*\)|"/g, '') : null,
+      underlined: !!(own ? table.querySelector('.onenote-ai-tag') : span && getComputedStyle(span).textDecorationLine.includes('underline')),
+    };
+  });
+
+  it('F-013 AI tag in a cell: on (button pressed, selection and bar kept), another replaces it, the same one takes it off', async () => {
+    await selectWord('Manager');
+    await press('[data-ai="research"]');
+    expect(await row()).toBe(REST[0] + TAG('research') + REST[1]);
+    expect(await cellSelection()).toBe('Manager');
+    expect(await pressed()).toEqual(['research']);
+    const b = await bar();
+    expect(b).not.toBeNull();
+    expect(b.bottom).toBeLessThanOrEqual(b.selTop);
+
+    await press('[data-ai="task"]');
+    expect(await row()).toBe(REST[0] + TAG('task') + REST[1]);
+    expect(await pressed()).toEqual(['task']);
+    await press('[data-ai="task"]');
+    expect(await row()).toBe(REST[0] + 'Manager' + REST[1]);
+    expect(await cellSelection()).toBe('Manager');
+    expect(await pressed()).toEqual([]);
+    expect(await bar()).not.toBeNull();
+  });
+
+  it('F-014 a tagged word in a cell shows its chip and underline, never HTML, with the cursor in the cell and after leaving it', async () => {
+    await selectWord('Manager');
+    await press('[data-ai="shopping"]');
+    const inCell = await shownInTable();
+    expect(inCell.html).toBe(false);
+    expect(inCell.chip.toLowerCase()).toBe('shopping');
+    expect(inCell.underlined).toBe(true);
+
+    // leave the table: Obsidian draws the cell again
+    await withPlugin((plugin, app) => { const e = app.workspace.getActiveViewOfType(require('obsidian').MarkdownView).editor; e.setCursor({ line: 0, ch: 0 }); e.focus(); });
+    await pause(500);
+    const away = await shownInTable();
+    expect(away.html).toBe(false);
+    expect(away.chip.toLowerCase()).toBe('shopping');
+    expect(away.underlined).toBe(true);
+    expect(await row()).toBe(REST[0] + TAG('shopping') + REST[1]);
+  });
+
+  it('F-015 "Other instruction" in a cell: the typed line lands in the tag of the selected word', async () => {
+    await selectWord('Manager');
+    await press('[data-ai="ask"]');
+    await (await browser.$('.modal .onenote-prompt-input')).setValue('who owns this');
+    await browser.keys('Enter');
+    await pause(400);
+    expect(await row()).toBe(REST[0] + TAG('ask', 'who owns this') + REST[1]);
+  });
 });

@@ -84,7 +84,7 @@ describe('AI tags', () => {
     await pause(100);
   });
 
-  it('F-005 the Quick Bar offers the five AI instructions; one click tags the selection and presses the button', async () => {
+  it('F-014 the Quick Bar offers the five AI instructions; one click tags the selection and presses the button', async () => {
     await select(L.plain, 10, 20);
     expect(await aiButtons()).toEqual([['research', false], ['wiki', false], ['task', false], ['shopping', false], ['ask', false]]);
 
@@ -102,7 +102,7 @@ describe('AI tags', () => {
     expect((await aiButtons()).some((b) => b[1])).toBe(false);
   });
 
-  it('F-006 a tag shows as a chip in front of the underlined text, never as HTML, with the cursor in it or not; a done tag shows a tick', async () => {
+  it('F-015 a tag shows as a chip in front of the underlined text, never as HTML, with the cursor in it or not; a done tag shows a tick', async () => {
     await select(L.plain, 10, 20);
     await press('research');
     const here = await shownLine(L.plain);
@@ -121,14 +121,14 @@ describe('AI tags', () => {
     expect(away.chips.map((c) => [c.ai, c.done])).toEqual([['research', false]]);
   });
 
-  it('F-007 several lines get one tag each, behind their bullets', async () => {
+  it('F-016 several lines get one tag each, behind their bullets', async () => {
     await select(L.milk, 0, 6, L.eggs);
     await press('shopping');
     expect(await lineText(L.milk)).toBe('- <span data-ai="shopping">milk</span>');
     expect(await lineText(L.eggs)).toBe('- <span data-ai="shopping">eggs</span>');
   });
 
-  it('F-008 "Other instruction" asks for a line of text and stores it in the tag; cancelling tags nothing', async () => {
+  it('F-017 "Other instruction" asks for a line of text and stores it in the tag; cancelling tags nothing', async () => {
     await select(L.ask, 12, 22);
     await press('ask');
     const input = await browser.$('.modal .onenote-prompt-input');
@@ -146,7 +146,7 @@ describe('AI tags', () => {
     expect((await shownLine(L.ask)).chips).toEqual([{ ai: 'ask', done: false, chip: 'chart it against "2025"' }]);
   });
 
-  it('F-009 the commands "AI tag: ..." do the same, and say so when nothing is selected', async () => {
+  it('F-018 the commands "AI tag: ..." do the same, and say so when nothing is selected', async () => {
     await select(L.plain, 10, 20);
     await run('ai-tag-task');
     await pause(150);
@@ -162,7 +162,7 @@ describe('AI tags', () => {
     expect(await browser.execute(() => [...document.querySelectorAll('.notice')].some((n) => n.textContent.includes('Select the text')))).toBe(true);
   });
 
-  it('F-010 with the setting off the Quick Bar has no AI buttons; formatting stays', async () => {
+  it('F-019 with the setting off the Quick Bar has no AI buttons; formatting stays', async () => {
     await withPlugin((plugin) => { plugin.settings.aiTags = false; });
     await select(L.plain, 10, 20);
     expect(await aiButtons()).toEqual([]);
@@ -172,7 +172,7 @@ describe('AI tags', () => {
     expect((await aiButtons()).length).toBe(5);
   });
 
-  it('F-011 Reading view shows the tag too', async () => {
+  it('F-020 Reading view shows the tag too', async () => {
     await openNote('preview');
     const tags = await browser.execute(() => [...document.querySelectorAll('.markdown-preview-view span[data-ai-done]')]
       .map((s) => [s.dataset.aiDone, s.textContent, getComputedStyle(s, '::before').content]));

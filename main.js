@@ -2920,15 +2920,17 @@ function editSelection(editor, fn) {
   const base = editor.posToOffset(start);
   const r = fn(text, editor.posToOffset(from) - base, editor.posToOffset(to) - base);
   if (!r) return;
-  if (r.text !== text) {
-    const max = Math.min(text.length, r.text.length);
-    let p = 0;
-    while (p < max && text[p] === r.text[p]) p++;
-    let s = 0;
-    while (s < max - p && text[text.length - 1 - s] === r.text[r.text.length - 1 - s]) s++;
-    editor.replaceRange(r.text.slice(p, r.text.length - s), editor.offsetToPos(base + p), editor.offsetToPos(base + text.length - s));
-  }
-  editor.setSelection(editor.offsetToPos(base + r.a), editor.offsetToPos(base + r.b));
+  if (r.text === text) return editor.setSelection(editor.offsetToPos(base + r.a), editor.offsetToPos(base + r.b));
+  const max = Math.min(text.length, r.text.length);
+  let p = 0;
+  while (p < max && text[p] === r.text[p]) p++;
+  let s = 0;
+  while (s < max - p && text[text.length - 1 - s] === r.text[r.text.length - 1 - s]) s++;
+  const at = (offset) => ({ line: from.line + r.text.slice(0, offset).split("\n").length - 1, ch: offset - (r.text.lastIndexOf("\n", offset - 1) + 1) });
+  editor.transaction({
+    changes: [{ from: editor.offsetToPos(base + p), to: editor.offsetToPos(base + text.length - s), text: r.text.slice(p, r.text.length - s) }],
+    selection: { from: at(r.a), to: at(r.b) }
+  });
 }
 
 // src/quickbar.js

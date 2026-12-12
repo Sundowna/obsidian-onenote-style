@@ -13,10 +13,37 @@
 import { editorLivePreviewField } from 'obsidian';
 import { syntaxTree } from '@codemirror/language';
 import { Prec } from '@codemirror/state';
-import { Decoration, EditorView, ViewPlugin, keymap } from '@codemirror/view';
+import { Decoration, EditorView, ViewPlugin, WidgetType, keymap } from '@codemirror/view';
 import { tokenHider, htmlPairs, isLineMarker } from './syntax-rules.js';
+import { aiLabel } from './ai-tags.js';
 
 const HIDE = Decoration.replace({});
+
+// An AI tag's opening tag shows as a small chip in front of the tagged text: what the
+// AI was asked to do, and a tick once it has done it.
+class AiChip extends WidgetType {
+  constructor(ai) {
+    super();
+    this.ai = ai;
+  }
+
+  eq(other) {
+    return other.ai.action === this.ai.action && other.ai.done === this.ai.done && other.ai.note === this.ai.note;
+  }
+
+  // Text only, the same as the chip styles.css draws while the cursor is somewhere else
+  // (Obsidian renders the tag itself then).
+  toDOM() {
+    const { action, done, note } = this.ai;
+    const el = document.createElement('span');
+    el.className = 'onenote-ai-chip' + (done ? ' is-done' : '');
+    el.dataset.ai = action;
+    el.textContent = (done ? '\u2713\u00a0' : '') + (note || aiLabel(action));
+    return el;
+  }
+
+  ignoreEvent() { return false; }
+}
 
 function build(view) {
   const { state } = view;
@@ -24,6 +51,7 @@ function build(view) {
   const tree = syntaxTree(state);
   const hide = [];
   const marks = [];
+  const chips = [];
 
   for (const range of view.visibleRanges) {
     const from = state.doc.lineAt(range.from).from;
@@ -47,7 +75,9 @@ function build(view) {
       for (const p of htmlPairs(line.text)) {
         const at = line.from + p.open[0];
         if (!/(^|_)tag(_|$)/.test(tree.resolveInner(at, 1).name)) continue; // code, math...
-        hide.push([at, line.from + p.open[1]], [line.from + p.close[0], line.from + p.close[1]]);
+        if (p.ai) chips.push(Decoration.replace({ widget: new AiChip(p.ai) }).range(at, line.from + p.open[1]));
+        else hide.push([at, line.from + p.open[1]]);
+        hide.push([line.from + p.close[0], line.from + p.close[1]]);
         if (p.look && p.open[1] < p.close[0]) {
           marks.push(Decoration.mark({ attributes: p.look }).range(line.from + p.open[1], line.from + p.close[0]));
         }
@@ -63,8 +93,9 @@ function build(view) {
     if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
     else merged.push([r[0], r[1]]);
   }
-  const hidden = merged.map((r) => HIDE.range(r[0], r[1]));
-  return { all: Decoration.set(hidden.concat(marks), true), hidden: Decoration.set(hidden) };
+  // A chip stands where its tag is, so the cursor steps over it like over a hidden marker.
+  const hidden = merged.map((r) => HIDE.range(r[0], r[1])).concat(chips);
+  return { all: Decoration.set(hidden.concat(marks), true), hidden: Decoration.set(hidden, true) };
 }
 
 const hider = ViewPlugin.fromClass(class {

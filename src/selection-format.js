@@ -118,14 +118,20 @@ export function toggleMark(text, a, b, color) {
   const want = color.toLowerCase();
   if (r.colors.length && r.colors.every((c) => c === want)) return { text: r.text, a: r.a, b: r.b };
 
-  const open = `<mark style="background: ${color};">`;
-  const close = '</mark>';
+  return wrapLines(r.text, r.a, r.b, `<mark style="background: ${color};">`, '</mark>');
+}
+
+/**
+ * Wraps the selection in open/close, one pair per line (inline HTML does not span
+ * lines). List markers, checkboxes, heading and quote markers stay in front of the pair.
+ */
+export function wrapLines(text, a, b, open, close) {
   let first = -1;
   let last = -1;
   let out = '';
-  r.text.slice(r.a, r.b).split('\n').forEach((seg, i) => {
+  text.slice(a, b).split('\n').forEach((seg, i) => {
     if (i) out += '\n';
-    const atLineStart = i > 0 || r.a === 0 || r.text[r.a - 1] === '\n';
+    const atLineStart = i > 0 || a === 0 || text[a - 1] === '\n';
     const prefix = atLineStart ? LINE_PREFIX.exec(seg)[0] : '';
     const body = seg.slice(prefix.length);
     const core = body.trim();
@@ -137,8 +143,8 @@ export function toggleMark(text, a, b, color) {
     last = out.length;
     out += close + body.slice(lead + core.length);
   });
-  if (first < 0) return { text: r.text, a: r.a, b: r.b };
-  return { text: r.text.slice(0, r.a) + out + r.text.slice(r.b), a: r.a + first, b: r.a + last };
+  if (first < 0) return { text, a, b };
+  return { text: text.slice(0, a) + out + text.slice(b), a: a + first, b: a + last };
 }
 
 /** Removes inline formatting from a piece of text. */

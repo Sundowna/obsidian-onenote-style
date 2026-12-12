@@ -65,7 +65,7 @@ test('several lines get one tag each, behind list markers and checkboxes', () =>
   assert.equal(r.text, `- ${tag('shopping', 'milk')}\n- [ ] ${tag('shopping', 'eggs')}\n\n  ${tag('shopping', 'bread')}`);
 });
 
-test('removing: every tag the selection touches goes, the text and other spans stay', () => {
+test('F-012 removing: every tag the selection touches goes, the text and other spans stay', () => {
   const colour = '<span style="color: red">red</span>';
   const r = removeAiTags(...sel(`[|${tag('research', `a ${colour} b`)} and ${tag('wiki', 'c')}|] ${tag('task', 'd')}`));
   assert.equal(show(r), `[|a ${colour} b and c|] ${tag('task', 'd')}`);
@@ -82,7 +82,7 @@ test('finding tags: nested colour spans do not confuse the pairing', () => {
   assert.deepEqual(aiTagsAt('plain text', 0, 5), []);
 });
 
-test('Clear formatting also takes an AI tag off', () => {
+test('F-012 Clear formatting also takes an AI tag off', () => {
   const r = clearFormatting(...sel(`x <span data-ai="research">[|heat pumps|]</span> y`));
   assert.equal(r.text, 'x heat pumps y');
 });

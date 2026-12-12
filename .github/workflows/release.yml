@@ -1,0 +1,74 @@
+name: Release Obsidian plugin
+
+# Pushing a version tag (for example 2.4.5) builds the plugin and publishes a GitHub
+# release with main.js, manifest.json and styles.css.
+#
+# Release notes come from docs/release-notes/<tag>.md: its first line is the release
+# title, the rest is the text. Without that file the title is the tag and GitHub
+# writes the notes.
+
+on:
+    push:
+        tags:
+            - '*'
+
+jobs:
+    build:
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
+            id-token: write
+            attestations: write
+        steps:
+            - uses: actions/checkout@v6
+
+            - name: Use Node.js
+              uses: actions/setup-node@v6
+              with:
+                  node-version: 24
+                  cache: 'npm'
+
+            - name: The tag is the version in manifest.json
+              run: |
+                  tag="${GITHUB_REF#refs/tags/}"
+                  version=$(node -p "require('./manifest.json').version")
+                  if [ "$tag" != "$version" ]; then
+                    echo "::error::Tag $tag is not the version in manifest.json ($version)."
+                    exit 1
+                  fi
+
+            - name: Build plugin
+              run: |
+                  npm ci
+                  npm run build
+
+            # Nothing is attached to a release unless the tests pass on the tagged commit.
+            - name: Tests
+              run: npm test
+
+            - name: Attest build provenance
+              uses: actions/attest@v4
+              with:
+                  subject-path: |
+                      main.js
+                      styles.css
+
+            - name: Create release
+              env:
+                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              run: |
+                  tag="${GITHUB_REF#refs/tags/}"
+                  files="main.js manifest.json styles.css"
+                  notes="docs/release-notes/$tag.md"
+
+                  # A release made on github.com (publishing it creates the tag) already exists:
+                  # only attach the files to it.
+                  if gh release view "$tag" > /dev/null 2>&1; then
+                    gh release upload "$tag" $files --clobber
+                  elif [ -s "$notes" ]; then
+                    title=$(head -n 1 "$notes")
+                    tail -n +2 "$notes" > body.md
+                    gh release create "$tag" --verify-tag --title "$title" --notes-file body.md $files
+                  else
+                    gh release create "$tag" --verify-tag --title "$tag" --generate-notes $files
+                  fi

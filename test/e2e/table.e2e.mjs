@@ -6,16 +6,20 @@ const NOTE = 'Notebook/Editing/Table.md';
 
 /** The middle of a word inside the table, on screen. */
 const wordAt = (word) => browser.execute((w) => {
-  const walker = document.createTreeWalker(document.querySelector('.markdown-source-view .cm-table-widget, .markdown-source-view table'), NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    const i = n.data.indexOf(w);
-    if (i < 0) continue;
-    const range = document.createRange();
-    range.setStart(n, i);
-    range.setEnd(n, i + w.length);
-    const r = range.getBoundingClientRect();
-    if (!r.width) continue; // a copy that is not shown
-    return { x: Math.round((r.left + r.right) / 2), y: Math.round((r.top + r.bottom) / 2) };
+  // Every table in the editor, not just the first: other plugins put hidden tables of their
+  // own in there (Editing Toolbar's colour picker is a <table> and comes first in the DOM).
+  for (const table of document.querySelectorAll('.markdown-source-view .cm-table-widget, .markdown-source-view table')) {
+    const walker = document.createTreeWalker(table, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const i = n.data.indexOf(w);
+      if (i < 0) continue;
+      const range = document.createRange();
+      range.setStart(n, i);
+      range.setEnd(n, i + w.length);
+      const r = range.getBoundingClientRect();
+      if (!r.width) continue; // a copy that is not shown
+      return { x: Math.round((r.left + r.right) / 2), y: Math.round((r.top + r.bottom) / 2) };
+    }
   }
   return null;
 }, word);
@@ -31,7 +35,8 @@ const bar = () => browser.execute(() => {
 describe('quick bar in a table', () => {
   before(async () => {
     await setSize(1500, 1000);
-    await withPlugin(async (plugin) => { await plugin.setQuickBar(true); });
+    // "Hide syntax" on, as F-014 assumes: the tests start from the Test vault's own settings, where it may be off
+    await withPlugin(async (plugin) => { await plugin.setHideSyntax(true); await plugin.setQuickBar(true); });
     await browser.executeObsidian(async ({ app }, path) => {
       await app.workspace.getLeaf(false).openFile(app.vault.getAbstractFileByPath(path), { state: { mode: 'source', source: false } });
     }, NOTE);
@@ -136,7 +141,8 @@ describe('quick bar in a table', () => {
   const pressed = () => browser.execute(() => [...document.querySelectorAll('.onenote-quick-bar button[data-ai][aria-pressed="true"]')].map((b) => b.dataset.ai));
   /** How the tagged word shows in the table: its chip (the plugin's, or the one styles.css draws) and whether raw HTML is visible. */
   const shownInTable = () => browser.execute(() => {
-    const table = document.querySelector('.markdown-source-view .cm-table-widget, .markdown-source-view table');
+    // the note's table: the one that is shown (other plugins keep hidden tables in the editor)
+    const table = [...document.querySelectorAll('.markdown-source-view .cm-table-widget, .markdown-source-view table')].find((t) => t.getBoundingClientRect().width > 0);
     const own = table.querySelector('.onenote-ai-chip');
     const span = table.querySelector('span[data-ai]');
     const css = span ? getComputedStyle(span, '::before') : null;

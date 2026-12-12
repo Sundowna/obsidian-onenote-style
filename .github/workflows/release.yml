@@ -1,16 +1,26 @@
 name: Release Obsidian plugin
 
-# Pushing a version tag (for example 2.4.5) builds the plugin and publishes a GitHub
-# release with main.js, manifest.json and styles.css.
+# Publishes a GitHub release with main.js, manifest.json and styles.css when either
+#   - a push to main carries a version in manifest.json that has no release yet
+#     (the workflow creates the tag itself), or
+#   - a version tag (for example 2.4.5) is pushed.
+# So merging a version bump to main is the release.
 #
-# Release notes come from docs/release-notes/<tag>.md: its first line is the release
-# title, the rest is the text. Without that file the title is the tag and GitHub
+# Release notes come from docs/release-notes/<version>.md: its first line is the release
+# title, the rest is the text. Without that file the title is the version and GitHub
 # writes the notes.
 
 on:
     push:
+        branches:
+            - main
         tags:
             - '*'
+
+# One release run at a time, so a tag pushed right after a merge cannot release twice.
+concurrency:
+    group: release
+    cancel-in-progress: false
 
 jobs:
     build:
@@ -22,31 +32,51 @@ jobs:
         steps:
             - uses: actions/checkout@v6
 
+            - name: Which version, and is it released already?
+              id: version
+              env:
+                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              run: |
+                  version=$(node -p "require('./manifest.json').version")
+                  echo "version=$version" >> "$GITHUB_OUTPUT"
+
+                  if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "$version" ]; then
+                    echo "::error::Tag $GITHUB_REF_NAME is not the version in manifest.json ($version)."
+                    exit 1
+                  fi
+
+                  exists=false
+                  if gh release view "$version" > /dev/null 2>&1; then exists=true; fi
+                  echo "exists=$exists" >> "$GITHUB_OUTPUT"
+
+                  # A push to main whose version is released already: nothing to do.
+                  if [ "$GITHUB_REF_TYPE" = "branch" ] && [ "$exists" = "true" ]; then
+                    echo "Version $version is released already."
+                    echo "release=false" >> "$GITHUB_OUTPUT"
+                  else
+                    echo "release=true" >> "$GITHUB_OUTPUT"
+                  fi
+
             - name: Use Node.js
+              if: steps.version.outputs.release == 'true'
               uses: actions/setup-node@v6
               with:
                   node-version: 24
                   cache: 'npm'
 
-            - name: The tag is the version in manifest.json
-              run: |
-                  tag="${GITHUB_REF#refs/tags/}"
-                  version=$(node -p "require('./manifest.json').version")
-                  if [ "$tag" != "$version" ]; then
-                    echo "::error::Tag $tag is not the version in manifest.json ($version)."
-                    exit 1
-                  fi
-
             - name: Build plugin
+              if: steps.version.outputs.release == 'true'
               run: |
                   npm ci
                   npm run build
 
-            # Nothing is attached to a release unless the tests pass on the tagged commit.
+            # Nothing is attached to a release unless the tests pass on the released commit.
             - name: Tests
+              if: steps.version.outputs.release == 'true'
               run: npm test
 
             - name: Attest build provenance
+              if: steps.version.outputs.release == 'true'
               uses: actions/attest@v4
               with:
                   subject-path: |
@@ -54,21 +84,27 @@ jobs:
                       styles.css
 
             - name: Create release
+              if: steps.version.outputs.release == 'true'
               env:
                   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  VERSION: ${{ steps.version.outputs.version }}
+                  EXISTS: ${{ steps.version.outputs.exists }}
               run: |
-                  tag="${GITHUB_REF#refs/tags/}"
                   files="main.js manifest.json styles.css"
-                  notes="docs/release-notes/$tag.md"
+                  notes="docs/release-notes/$VERSION.md"
 
                   # A release made on github.com (publishing it creates the tag) already exists:
                   # only attach the files to it.
-                  if gh release view "$tag" > /dev/null 2>&1; then
-                    gh release upload "$tag" $files --clobber
-                  elif [ -s "$notes" ]; then
+                  if [ "$EXISTS" = "true" ]; then
+                    gh release upload "$VERSION" $files --clobber
+                    exit 0
+                  fi
+
+                  # --target makes the tag on this commit when it does not exist yet.
+                  if [ -s "$notes" ]; then
                     title=$(head -n 1 "$notes")
                     tail -n +2 "$notes" > body.md
-                    gh release create "$tag" --verify-tag --title "$title" --notes-file body.md $files
+                    gh release create "$VERSION" --target "$GITHUB_SHA" --title "$title" --notes-file body.md $files
                   else
-                    gh release create "$tag" --verify-tag --title "$tag" --generate-notes $files
+                    gh release create "$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --generate-notes $files
                   fi

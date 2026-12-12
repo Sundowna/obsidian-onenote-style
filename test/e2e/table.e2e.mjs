@@ -56,4 +56,78 @@ describe('quick bar in a table', () => {
     expect(b.selTop - b.bottom).toBeLessThan(20);
     expect(Math.abs(centre - (b.selLeft + b.selRight) / 2)).toBeLessThan(4);
   });
+
+  // --- buttons ---
+  const ROW = 4; // line of "| Greenshot test and Task Manager answer | Inbox folder | done |"
+  const REST = ['| Greenshot test and Task ', ' answer | Inbox folder | done |'];
+  // Obsidian pads the columns again after an edit, so the padding is left out.
+  const row = () => withPlugin((plugin, app, l) => app.workspace.getActiveViewOfType(require('obsidian').MarkdownView).editor.cm.state.doc.line(l + 1).text.replace(/ +\|/g, ' |'), ROW);
+  const cellSelection = () => withPlugin((plugin, app) => app.workspace.activeEditor.editor.getSelection());
+  const press = async (selector) => { await (await browser.$('.onenote-quick-bar ' + selector)).click(); await pause(250); };
+
+  let original = '';
+  before(async () => { original = await withPlugin((plugin, app) => app.workspace.getActiveViewOfType(require('obsidian').MarkdownView).editor.cm.state.doc.toString()); });
+  beforeEach(async () => {
+    await browser.keys('Escape');
+    await withPlugin((plugin, app, text) => {
+      const view = app.workspace.getActiveViewOfType(require('obsidian').MarkdownView);
+      const cm = view.editor.cm;
+      if (cm.state.doc.toString() !== text) cm.dispatch({ changes: { from: 0, to: cm.state.doc.length, insert: text }, selection: { anchor: 0 } });
+    }, original);
+    await pause(300);
+  });
+
+  async function selectWord(word) {
+    await browser.keys('Escape');
+    const at = await wordAt(word);
+    await browser.action('pointer').move(at).down().up().perform();
+    await pause(400);
+    const again = await wordAt(word);
+    await browser.action('pointer').move(again).down().up().pause(40).down().up().perform();
+    await pause(300);
+  }
+
+  for (const [action, open, close] of [['bold', '**', '**'], ['italic', '*', '*'], ['strikethrough', '~~', '~~'], ['highlight', '==', '=='], ['link', '[[', ']]']]) {
+    it(`${action}: on and off again in a cell, keeping the selection and the bar`, async () => {
+      await selectWord('Manager');
+      await press(`[data-action="${action}"]`);
+      expect(await row()).toBe(REST[0] + open + 'Manager' + close + REST[1]);
+      expect(await cellSelection()).toBe('Manager');
+      let b = await bar();
+      expect(b).not.toBeNull();
+      expect(b.bottom).toBeLessThanOrEqual(b.selTop);
+      expect(b.selTop - b.bottom).toBeLessThan(20);
+      await press(`[data-action="${action}"]`);
+      expect(await row()).toBe(REST[0] + 'Manager' + REST[1]);
+      expect(await cellSelection()).toBe('Manager');
+      expect(await bar()).not.toBeNull();
+    });
+  }
+
+  it('colours in a cell: on, another colour replaces, "No colour" removes', async () => {
+    await selectWord('Manager');
+    await press('[data-color="yellow"]');
+    expect(await row()).toBe(REST[0] + '<mark style="background: #FFF3A3A6;">Manager</mark>' + REST[1]);
+    expect(await cellSelection()).toBe('Manager');
+    await press('[data-color="green"]');
+    expect(await row()).toBe(REST[0] + '<mark style="background: #BBFABBA6;">Manager</mark>' + REST[1]);
+    await press('[data-color="green"]');
+    expect(await row()).toBe(REST[0] + 'Manager' + REST[1]);
+    await press('[data-color="blue"]');
+    await press('[data-color="none"]');
+    expect(await row()).toBe(REST[0] + 'Manager' + REST[1]);
+    expect(await bar()).not.toBeNull();
+  });
+
+  it('"Clear formatting" and "Copy" in a cell', async () => {
+    await selectWord('Manager');
+    await press('[data-action="bold"]');
+    await press('[data-action="italic"]');
+    expect(await row()).not.toBe(REST[0] + 'Manager' + REST[1]);
+    await press('[data-action="clear"]');
+    expect(await row()).toBe(REST[0] + 'Manager' + REST[1]);
+    expect(await cellSelection()).toBe('Manager');
+    await press('[data-action="copy"]');
+    expect(await browser.execute(() => window.electron.clipboard.readText())).toBe('Manager');
+  });
 });

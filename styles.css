@@ -440,8 +440,11 @@ body.onenote-fullpage .onenote-section-tabs { display: none; }
 .onr-btn-icon[data-color="pink"] { color: color-mix(in srgb, var(--color-pink) var(--onr-ink), var(--onr-ink-mix)); }
 .theme-light .onr-btn-icon[data-color="yellow"] { --onr-ink: 48%; }
 .theme-light .onr-btn-icon[data-color="orange"],
-.theme-light .onr-btn-icon[data-color="cyan"],
-.theme-light .onr-btn-icon[data-color="green"] { --onr-ink: 56%; }
+.theme-light .onr-btn-icon[data-color="cyan"] { --onr-ink: 56%; }
+/* Minimal's light green is lighter than the others: at 56% it measured 2.98:1, so 52% (3.3:1). */
+.theme-light .onr-btn-icon[data-color="green"] { --onr-ink: 52%; }
+/* The default purple accent is dark for a dark ribbon: at 82% it measured 2.92:1, so 72%. */
+.theme-dark .onr-btn-icon[data-color="accent"] { --onr-ink: 72%; }
 
 /* Product logos keep their brand's own colour (unless the user picks another one) */
 .onr-btn-icon[data-color="brand"][data-icon="onenote-ai-claude"] { color: #D97757; }
@@ -862,17 +865,15 @@ body > button.onr-btn.onr-ghost {
 /* ---------- Subpages in the sidebar file lists ----------
    A subpage is a plain note with a "parent" property. In Notebook Navigator and in
    Obsidian's file explorer it is indented and gets a small "L". */
-.nn-file[data-onenote-sub] .nn-file-inner-content,
-.nav-file-title[data-onenote-sub] .nav-file-title-content { position: relative; }
+.nn-file[data-onenote-sub] .nn-file-inner-content { position: relative; }
 .nn-file[data-onenote-sub="1"] .nn-file-inner-content { margin-left: 20px; }
 .nn-file[data-onenote-sub="2"] .nn-file-inner-content { margin-left: 38px; }
-/* The explorer clips its row text, so there the L sits inside the row's own padding. */
-.nav-file-title[data-onenote-sub="1"] .nav-file-title-content { padding-left: 18px; }
-.nav-file-title[data-onenote-sub="2"] .nav-file-title-content { padding-left: 34px; }
-body .nav-file-title[data-onenote-sub="1"] .nav-file-title-content::before { left: 5px; top: 3px; }
-body .nav-file-title[data-onenote-sub="2"] .nav-file-title-content::before { left: 21px; top: 3px; }
+/* In the file explorer the L is an item of the row itself, just in front of the text box,
+   and its margins make the indent (18px, 34px). Obsidian sets the row's own padding and
+   margin inline, and themes and snippets restyle the text box (its padding, its overflow,
+   its ::before for file icons), so none of those can carry the indent or the L. */
 .nn-file[data-onenote-sub] .nn-file-inner-content::before,
-.nav-file-title[data-onenote-sub] .nav-file-title-content::before {
+body .nav-file-title[data-onenote-sub]::before {
   content: "";
   position: absolute;
   left: -13px;
@@ -885,6 +886,18 @@ body .nav-file-title[data-onenote-sub="2"] .nav-file-title-content::before { lef
   opacity: 0.55;
   pointer-events: none;
 }
+body .nav-file-title[data-onenote-sub]::before {
+  position: static;
+  display: inline-block;
+  flex: 0 0 auto;
+  align-self: center;
+  box-sizing: border-box;
+  margin: -4px 5px 0 5px;
+  -webkit-mask: none;
+  mask: none;
+  background: none;
+}
+body .nav-file-title[data-onenote-sub="2"]::before { margin-inline-start: 21px; }
 
 /* ---------- Editor: headings ---------- */
 

@@ -3,11 +3,13 @@
  * toolbar. Built for reviewing long notes, so highlighting is one click.
  *
  * To add a button, add an entry to QUICK_BAR_ACTIONS; to add a colour, add it to
- * HIGHLIGHTS. Nothing else needs to change.
+ * HIGHLIGHTS; to add an instruction for the AI, add it to AI_ACTIONS in ai-tags.js.
+ * Nothing else needs to change.
  */
 
-import { MarkdownView, setIcon } from 'obsidian';
+import { MarkdownView, Notice, setIcon } from 'obsidian';
 import { editSelection, toggleWrap, toggleMark, removeHighlight, clearFormatting } from './selection-format.js';
+import { AI_ACTIONS, aiTagsAt, toggleAiTag, removeAiTags } from './ai-tags.js';
 
 // Highlight colours, written the way the Highlightr plugin writes them, so highlights
 // made with either look the same.
@@ -27,9 +29,36 @@ const toggle = (command, open, close) => (plugin, editor) => {
   if (!command || !plugin.exec(command)) editSelection(editor, (t, a, b) => toggleWrap(t, a, b, open, close));
 };
 
+/** The AI tags on the editor's selection (or around its cursor). */
+export function aiTagsOfSelection(editor) {
+  const from = editor.getCursor('from');
+  const to = editor.getCursor('to');
+  const start = { line: from.line, ch: 0 };
+  const text = editor.getRange(start, { line: to.line, ch: editor.getLine(to.line).length });
+  const base = editor.posToOffset(start);
+  return aiTagsAt(text, editor.posToOffset(from) - base, editor.posToOffset(to) - base);
+}
+
+/**
+ * Tags the selection with an instruction for the AI. The same instruction again takes
+ * the tag off. Used by the Quick Bar and by the "AI tag: ..." commands.
+ */
+export async function aiTagSelection(plugin, editor, action) {
+  const on = aiTagsOfSelection(editor);
+  if (on.length && on.every((t) => !t.done && t.action === action.id)) return editSelection(editor, removeAiTags);
+  if (!editor.getSelection().trim()) return void new Notice('Select the text the AI should work on first.');
+  let note = '';
+  if (action.note) {
+    note = await plugin.askText('Instruction for the AI', '', 'Tag for the AI');
+    if (!note) return;
+  }
+  editSelection(editor, (t, a, b) => toggleAiTag(t, a, b, action.id, note));
+}
+
 /*
  *   type "button":   icon (Lucide name), title (tooltip), run(plugin, editor)
  *   type "swatches": one coloured dot per HIGHLIGHTS entry, then "No colour"
+ *   type "ai":       one button per AI_ACTIONS entry: tags the selection for the AI
  *   type "sep":      a thin divider
  */
 export const QUICK_BAR_ACTIONS = [
@@ -43,6 +72,8 @@ export const QUICK_BAR_ACTIONS = [
   { type: 'button', id: 'link', icon: 'link', title: 'Make internal link', run: toggle(null, '[[', ']]') },
   { type: 'button', id: 'copy', icon: 'copy', title: 'Copy', run: (plugin, editor) => navigator.clipboard.writeText(editor.getSelection()) },
   { type: 'button', id: 'clear', icon: 'eraser', title: 'Clear formatting', run: (plugin, editor) => editSelection(editor, clearFormatting) },
+  { type: 'sep', ai: true },
+  { type: 'ai' },
 ];
 
 const GAP = 8;
@@ -69,7 +100,14 @@ export class QuickBar {
     };
     for (const a of QUICK_BAR_ACTIONS) {
       if (a.type === 'sep') {
-        bar.createDiv('onenote-quick-bar-sep');
+        bar.createDiv('onenote-quick-bar-sep' + (a.ai ? ' is-ai' : ''));
+      } else if (a.type === 'ai') {
+        for (const x of AI_ACTIONS) {
+          const b = button('onenote-quick-bar-btn is-ai', x.title, (plugin, editor) => aiTagSelection(plugin, editor, x));
+          b.dataset.ai = x.id;
+          b.setAttribute('aria-pressed', 'false');
+          setIcon(b, x.icon);
+        }
       } else if (a.type === 'swatches') {
         for (const h of HIGHLIGHTS) {
           const dot = button('onenote-quick-bar-swatch', h.name + ' highlight', (plugin, editor) => editSelection(editor, (t, x, y) => toggleMark(t, x, y, h.color)));
@@ -148,6 +186,17 @@ export class QuickBar {
     const bottom = end ? Math.min(end.bottom, page.bottom) : page.bottom;
     const oneLine = start && end && Math.abs(start.top - end.top) < 2;
     const centre = oneLine ? (start.left + end.right) / 2 : (text.left + text.right) / 2;
+
+    // The AI buttons: there only when AI tags are on, pressed when the selection has that tag.
+    const ai = !!this.plugin.settings.aiTags;
+    const tags = ai ? aiTagsOfSelection(editor).filter((t) => !t.done) : [];
+    bar.querySelectorAll('.is-ai').forEach((el) => {
+      el.toggle(ai);
+      if (!el.dataset.ai) return;
+      const on = tags.length > 0 && tags.every((t) => t.action === el.dataset.ai);
+      el.toggleClass('is-active', on);
+      el.setAttribute('aria-pressed', String(on));
+    });
 
     bar.show();
     const w = bar.offsetWidth;

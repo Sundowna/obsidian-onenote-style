@@ -4,7 +4,7 @@
 
 **Part of the [Sundowna Second Brain Suite](#part-of-the-sundowna-second-brain-suite)** - an easy, low-friction second brain in Obsidian, in the spirit of Karpathy's LLM wiki. The other pieces: [AI ChatBridge](https://community.obsidian.md/plugins/ai-chatbridge) (all your AI chats in your vault) and the [OneNote Style theme](https://community.obsidian.md/themes/onenote-style) (the look you already know).
 
-**New in 2.4:** the ribbon can **auto-collapse** - it folds away after you click a command or click anywhere else, like OneNote. Since 2.3: wrapped lines in code blocks keep their indent. Since 2.1: no Markdown syntax while you type, and a **Quick Bar** for selected text. See the [releases](https://github.com/Sundowna/obsidian-onenote-style/releases) for everything else.
+**New in 2.5:** **AI tags** - select text, click *Research*, *Wiki*, *To-do*, *Shopping* or *Instruction* in the Quick Bar, and your Second Brain AI picks it up on its next run. Since 2.4: the ribbon can **auto-collapse** - it folds away after you click a command or click anywhere else, like OneNote. Since 2.3: wrapped lines in code blocks keep their indent. Since 2.1: no Markdown syntax while you type, and a **Quick Bar** for selected text. See the [releases](https://github.com/Sundowna/obsidian-onenote-style/releases) for everything else.
 
 ![The ribbon in light mode](docs/screenshots/1-ribbon-light.png)
 
@@ -73,6 +73,7 @@ The ribbon is the main thing. These come with it:
 - **No Markdown syntax while you type.** Like OneNote and Word, you see the formatted text and never the markers (`**`, `#`, `>`, `[[ ]]`, link addresses, `<mark>` tags), not even on the line the cursor is in. Bullets, checkboxes, tags and code fences stay. The arrow keys step over the hidden markers, and Backspace never eats one by accident.
 - **Syntax Guard.** While syntax is hidden, a note that opens in Source mode switches to Live Preview. The **Source Mode** button still shows the Markdown when you want it, until you open another note.
 - **Quick Bar.** Select text and a small toolbar appears above it: bold, italic, strikethrough, highlight in seven colours, **No colour**, internal link, copy and clear formatting. Every button toggles, and the selection stays, so you can apply several in a row. Coloured highlights are written as `<mark style="background: #FFF3A3A6;">text</mark>`, the same format as the Highlightr plugin.
+- **AI tags: hand a piece of text to your Second Brain AI.** Select text and click one of the five accent-coloured buttons at the right end of the Quick Bar: **Research this**, **Write a wiki note**, **Add to my to-do list**, **Add to my shopping list**, or **Other instruction...** (you type one line). The text gets a small chip in front and a dotted underline, so you see what is queued. The same button again takes the tag off; another button replaces it. When your AI has dealt with a tag, the chip turns grey with a tick. See [AI tags](#ai-tags) for what is written into the note and how an AI picks it up.
 - **All three are on by default.** Turn each off and on with its button in the **Editing** group on the Home tab (**Syntax**, **Syntax Guard**, **Quick Bar**), its command (**Toggle syntax visibility**, **Toggle Syntax Guard**, **Toggle Quick Bar**) or its switch under **Settings → OneNote Style → Editing**.
 - **Wrapped code lines keep their indent.** In a code block, a long line that wraps continues under the first word of its line, past its tabs or spaces and a list marker like `3.` or `-`, instead of at the left edge. It works while you type, in Live Preview and Source mode, and changes only the look, not the text. On by default; turn it off with the command **Toggle wrapped-line indent in code blocks** or under **Settings → OneNote Style → Editing**.
 - **Note tags.** To Do, Important, Question, Remember for later, Definition and Idea, with a **Tags Summary** across the section, notebook or vault. They are stored as task statuses (`- [!] Call the bank`), so your notes stay plain Markdown.
@@ -137,6 +138,33 @@ If Ctrl+1 … Ctrl+6 switch tabs instead of tagging, Obsidian has them bound to 
 
 With the Notebooks and Pages panes turned on, every top-level folder is a notebook, its folders are sections and the notes are pages (`Work/Meetings/Standup.md` is the page *Standup* in section *Meetings* of notebook *Work*). You can also treat the whole vault as one notebook, and hide folders such as `Attachments` with **Excluded folders**.
 
+## AI tags
+
+![AI tags: the Quick Bar with the five AI buttons, a queued tag and a done tag](docs/screenshots/6-ai-tags-light.png)
+
+A tag is plain inline HTML in your note, so it travels with the Markdown file and any AI that reads your vault can find it with a text search for `data-ai="`:
+
+```html
+Look into <span data-ai="research">heat pumps</span> for the house.
+Compare the <span data-ai="ask" data-ai-note="chart it against 2025">Q3 numbers</span>.
+Already <span data-ai-done="research">solar panels</span> were checked.
+```
+
+| Button | Written as | Meant for the AI as |
+|---|---|---|
+| Research this | `data-ai="research"` | research the subject and file what it finds |
+| Write a wiki note | `data-ai="wiki"` | make this a wiki note, or extend the one that covers it |
+| Add to my to-do list | `data-ai="task"` | add it as a task |
+| Add to my shopping list | `data-ai="shopping"` | put it on the shopping list |
+| Other instruction... | `data-ai="ask"` plus `data-ai-note="your line"` | do what the line says with this text |
+
+- **Several lines** get one tag per line, behind their bullets and checkboxes, so a tagged list stays a list.
+- **Done** is `data-ai-done` in place of `data-ai`. The AI changes only that word; your text is never touched.
+- **Who picks them up.** The plugin only writes the tag: it runs no AI and sends nothing anywhere. [fable-brain](https://github.com/Sundowna/fable-brain) reads the tags at the start of each session (`brain requests`), shows you the list, does the work and ticks them off. With any other AI agent that works in your vault, say: *"Find every `data-ai="..."` tag in my notes, do what each asks with the tagged text, then rename its attribute to `data-ai-done`."*
+- **Commands.** Each instruction is also a command (**AI tag: research this** and so on), for a hotkey or a ribbon button.
+- **Off switch.** **Settings → OneNote Style → Editing → AI tags** removes the buttons from the Quick Bar. Tags already in your notes stay and still show.
+- **Good to know.** The chip is drawn while Markdown syntax is hidden (the default) and in Reading view. With syntax visible, and in Source mode, you see the tag as written. **Clear formatting** also takes a tag off.
+
 ## Privacy
 
 No network calls, no telemetry, no account. The plugin reads and writes only its own `data.json`, the notes you edit with it, and the layout file you export.
@@ -151,6 +179,7 @@ src/syntax-rules.js      which tokens count as syntax (pure, unit-tested)
 src/wrap-indent.js       hanging indent for wrapped code-block lines (editor extension)
 src/hang-rules.js        how far a wrapped code line is indented (pure, unit-tested)
 src/quickbar.js          the Quick Bar; its buttons are the list QUICK_BAR_ACTIONS, its colours HIGHLIGHTS
+src/ai-tags.js           AI tags: the list AI_ACTIONS and tagging the selection (pure, unit-tested)
 src/selection-format.js  toggling formatting on the selection (pure, unit-tested)
 src/ribbon/model.js      ribbon layout: tabs, groups, buttons (pure, unit-tested)
 src/ribbon/collapse.js   adaptive sizing decisions (pure, unit-tested)

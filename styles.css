@@ -1167,3 +1167,67 @@ li.task-list-item:is([data-task="!"], [data-task="?"], [data-task="*"], [data-ta
   text-indent: calc(-1 * var(--onenote-hang));
   padding-inline-start: calc(var(--size-4-4) + var(--onenote-hang));
 }
+
+/* ---------- AI tags: instructions for the Second Brain AI (src/ai-tags.js) ---------- */
+
+/* The AI buttons of the Quick Bar: accent-coloured, so they read as a different kind of
+   action than formatting. Pressed while the selection carries that tag. */
+.onenote-quick-bar button.onenote-quick-bar-btn.is-ai { color: var(--text-accent); }
+.onenote-quick-bar button.onenote-quick-bar-btn.is-ai.is-active {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+/* Tagged text: a dotted accent underline. Three places draw it: our own decoration
+   while the cursor is in the tag (.onenote-ai-tag, .onenote-ai-chip), Obsidian's
+   rendered HTML in the rest of the editor (.cm-html-embed) and Reading view. */
+.onenote-ai-tag,
+:is(.markdown-rendered, .cm-html-embed) span:is([data-ai], [data-ai-done]) {
+  text-decoration: underline dotted var(--text-accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+.onenote-ai-tag.is-done,
+:is(.markdown-rendered, .cm-html-embed) span[data-ai-done] {
+  text-decoration-color: var(--text-faint);
+}
+
+/* The chip in front of it: what the AI was asked to do; grey with a tick once done. */
+.onenote-ai-chip,
+:is(.markdown-rendered, .cm-html-embed) span:is([data-ai], [data-ai-done])::before {
+  display: inline-block;
+  max-width: 22em;
+  margin-inline-end: 4px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--text-accent) 35%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text-accent) 10%, transparent);
+  color: var(--text-accent);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal);
+  font-style: normal;
+  line-height: 1.5;
+  vertical-align: text-bottom;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: default;
+  user-select: none;
+}
+.onenote-ai-chip.is-done,
+:is(.markdown-rendered, .cm-html-embed) span[data-ai-done]::before {
+  border-color: var(--background-modifier-border);
+  background: transparent;
+  color: var(--text-muted);
+}
+/* The chip's words: the label of a known instruction (as in AI_ACTIONS), the id of an
+   unknown one, or the note you typed. */
+:is(.markdown-rendered, .cm-html-embed) span[data-ai]::before { content: attr(data-ai); text-transform: capitalize; }
+:is(.markdown-rendered, .cm-html-embed) span[data-ai-done]::before { content: "\2713\00a0" attr(data-ai-done); text-transform: capitalize; }
+:is(.markdown-rendered, .cm-html-embed) span[data-ai="task"]::before { content: "To-do"; }
+:is(.markdown-rendered, .cm-html-embed) span[data-ai-done="task"]::before { content: "\2713\00a0To-do"; }
+:is(.markdown-rendered, .cm-html-embed) span[data-ai="ask"]::before { content: "Instruction"; }
+:is(.markdown-rendered, .cm-html-embed) span[data-ai-done="ask"]::before { content: "\2713\00a0Instruction"; }
+:is(.markdown-rendered, .cm-html-embed) span[data-ai][data-ai-note]::before { content: attr(data-ai-note); text-transform: none; }
+:is(.markdown-rendered, .cm-html-embed) span[data-ai-done][data-ai-note]::before { content: "\2713\00a0" attr(data-ai-note); text-transform: none; }

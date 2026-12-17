@@ -40,6 +40,8 @@ export function tokenHider() {
 
 /* ---------- inline HTML such as <mark style="background: #FFF3A3A6;">text</mark> ---------- */
 
+import { aiTagOf } from './ai-tags.js';
+
 const TAG_RE = /<(\/?)(mark|u|sub|sup|span|font|b|i|s|strong|em)\b([^<>]*)>/gi;
 const SAFE_VALUE = /^[#\w\s(),.%-]+$/;
 
@@ -69,6 +71,8 @@ function lookOf(name, attrs) {
   if (name === 'i' || name === 'em') return { class: 'cm-em' };
   if (name === 'sub') return { class: 'onenote-sub' };
   if (name === 'sup') return { class: 'onenote-sup' };
+  const ai = name === 'span' && aiTagOf(attrs);
+  if (ai) return { class: 'onenote-ai-tag' + (ai.done ? ' is-done' : ''), 'data-ai': ai.action };
   const color = styleValue(attrs, 'color');
   const bg = styleValue(attrs, 'background');
   const style = [color && `color: ${color}`, bg && `background-color: ${bg}`].filter(Boolean).join('; ');
@@ -78,6 +82,7 @@ function lookOf(name, attrs) {
 /**
  * The matched tag pairs of one line: where the opening and closing tag sit and how the
  * text between them should look. Tags without a partner on the same line are left alone.
+ * An AI tag (see ai-tags.js) also carries `ai`: { action, done, note }.
  */
 export function htmlPairs(text) {
   const out = [];
@@ -95,7 +100,10 @@ export function htmlPairs(text) {
     if (i < 0) continue;
     const o = open[i];
     open.length = i;
-    out.push({ name, open: [o.from, o.to], close: [from, to], look: lookOf(name, o.attrs) });
+    const pair = { name, open: [o.from, o.to], close: [from, to], look: lookOf(name, o.attrs) };
+    const ai = name === 'span' && aiTagOf(o.attrs);
+    if (ai) pair.ai = ai;
+    out.push(pair);
   }
   return out;
 }

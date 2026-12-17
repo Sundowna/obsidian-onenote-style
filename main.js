@@ -2520,6 +2520,230 @@ var import_language = require("@codemirror/language");
 var import_state2 = require("@codemirror/state");
 var import_view = require("@codemirror/view");
 
+// src/selection-format.js
+var MARK_TAG = /<\/?mark\b[^>]*>/gi;
+var HTML_TAG = /<\/?(?:u|sub|sup|mark|span|font|b|i|s|strong|em)\b[^>]*>/gi;
+var MARK = { open: /<mark\b[^>]*>$/i, close: /^<\/mark>/i, openAt: /^<mark\b[^>]*>/i, closeAt: /<\/mark>$/i };
+var EQ = pair("==", "==");
+var HTML2 = {
+  open: /<(u|sub|sup|mark|span|font|b|i|s|strong|em)\b[^>]*>$/i,
+  close: /^<\/(u|sub|sup|mark|span|font|b|i|s|strong|em)>/i
+};
+var CLEARABLE = [pair("**", "**"), pair("__", "__"), pair("~~", "~~"), EQ, pair("*", "*"), pair("_", "_"), pair("`", "`"), pair("[[", "]]"), HTML2];
+function pair(open, close) {
+  return { open, close };
+}
+function markColor(tag) {
+  const m = /background(?:-color)?\s*:\s*([^;"']+)/i.exec(tag || "");
+  return m ? m[1].trim().toLowerCase() : "";
+}
+function around(text, a, b, p) {
+  const before = text.slice(0, a);
+  const after = text.slice(b);
+  if (typeof p.open === "string") {
+    return before.endsWith(p.open) && after.startsWith(p.close) ? { open: p.open, close: p.close } : null;
+  }
+  const o = p.open.exec(before);
+  const c = p.close.exec(after);
+  return o && c ? { open: o[0], close: c[0] } : null;
+}
+function shrink(text, a, b, p) {
+  const sel = text.slice(a, b);
+  if (typeof p.open === "string") {
+    if (sel.length >= p.open.length + p.close.length && sel.startsWith(p.open) && sel.endsWith(p.close)) {
+      return { a: a + p.open.length, b: b - p.close.length };
+    }
+    return null;
+  }
+  if (!p.openAt) return null;
+  const o = p.openAt.exec(sel);
+  const c = p.closeAt.exec(sel);
+  return o && c && o[0].length + c[0].length <= sel.length ? { a: a + o[0].length, b: b - c[0].length } : null;
+}
+function cut(text, a, b, m) {
+  return {
+    text: text.slice(0, a - m.open.length) + text.slice(a, b) + text.slice(b + m.close.length),
+    a: a - m.open.length,
+    b: b - m.open.length
+  };
+}
+function replaceSelection(text, a, b, inner) {
+  return { text: text.slice(0, a) + inner + text.slice(b), a, b: a + inner.length };
+}
+function toggleWrap(text, a, b, open, close) {
+  const p = pair(open, close);
+  const s = shrink(text, a, b, p);
+  if (s) ({ a, b } = s);
+  const m = around(text, a, b, p);
+  if (m) return cut(text, a, b, m);
+  return { text: text.slice(0, a) + open + text.slice(a, b) + close + text.slice(b), a: a + open.length, b: b + open.length };
+}
+function stripHighlight(text, a, b) {
+  const colors = [];
+  for (let again = true; again; ) {
+    again = false;
+    for (const p of [MARK, EQ]) {
+      const s = shrink(text, a, b, p);
+      if (s) ({ a, b } = s);
+      const m = around(text, a, b, p);
+      if (!m) continue;
+      colors.push(p === MARK ? markColor(m.open) : "");
+      ({ text, a, b } = cut(text, a, b, m));
+      again = true;
+    }
+  }
+  const inner = text.slice(a, b).replace(MARK_TAG, (tag) => {
+    if (tag[1] !== "/") colors.push(markColor(tag));
+    return "";
+  }).replace(/==/g, () => {
+    colors.push("");
+    return "";
+  });
+  return Object.assign(replaceSelection(text, a, b, inner), { colors });
+}
+function removeHighlight(text, a, b) {
+  const r = stripHighlight(text, a, b);
+  return { text: r.text, a: r.a, b: r.b };
+}
+var LINE_PREFIX = /^(?:\s*(?:[-*+]|\d+[.)])\s+(?:\[.\]\s+)?|\s*#{1,6}\s+|\s*>\s?)*/;
+function toggleMark(text, a, b, color) {
+  const r = stripHighlight(text, a, b);
+  const want = color.toLowerCase();
+  if (r.colors.length && r.colors.every((c) => c === want)) return { text: r.text, a: r.a, b: r.b };
+  return wrapLines(r.text, r.a, r.b, `<mark style="background: ${color};">`, "</mark>");
+}
+function wrapLines(text, a, b, open, close) {
+  let first = -1;
+  let last = -1;
+  let out = "";
+  text.slice(a, b).split("\n").forEach((seg, i) => {
+    if (i) out += "\n";
+    const atLineStart = i > 0 || a === 0 || text[a - 1] === "\n";
+    const prefix = atLineStart ? LINE_PREFIX.exec(seg)[0] : "";
+    const body = seg.slice(prefix.length);
+    const core = body.trim();
+    if (!core) {
+      out += seg;
+      return;
+    }
+    const lead = body.length - body.trimStart().length;
+    out += prefix + body.slice(0, lead) + open;
+    if (first < 0) first = out.length;
+    out += core;
+    last = out.length;
+    out += close + body.slice(lead + core.length);
+  });
+  if (first < 0) return { text, a, b };
+  return { text: text.slice(0, a) + out + text.slice(b), a: a + first, b: a + last };
+}
+function plainText(s) {
+  return s.replace(HTML_TAG, "").replace(/\[\[(?:[^\]|\n]*\|)?([^\]\n]*)\]\]/g, "$1").replace(/(?<!!)\[([^\]\n]*)\]\([^)\n]*\)/g, "$1").replace(/(\*\*|__|~~|==)/g, "").replace(/(?<![\w*\\])[*_](\S(?:[^\n]*?\S)?)[*_](?![\w*])/g, "$1");
+}
+function clearFormatting(text, a, b) {
+  for (let again = true; again; ) {
+    again = false;
+    for (const p of CLEARABLE) {
+      const m = around(text, a, b, p);
+      if (!m) continue;
+      ({ text, a, b } = cut(text, a, b, m));
+      again = true;
+      break;
+    }
+  }
+  return replaceSelection(text, a, b, plainText(text.slice(a, b)));
+}
+function editSelection(editor, fn) {
+  const from = editor.getCursor("from");
+  const to = editor.getCursor("to");
+  const start = { line: from.line, ch: 0 };
+  const end = { line: to.line, ch: editor.getLine(to.line).length };
+  const text = editor.getRange(start, end);
+  const base = editor.posToOffset(start);
+  const r = fn(text, editor.posToOffset(from) - base, editor.posToOffset(to) - base);
+  if (!r) return;
+  if (r.text === text) return editor.setSelection(editor.offsetToPos(base + r.a), editor.offsetToPos(base + r.b));
+  const max = Math.min(text.length, r.text.length);
+  let p = 0;
+  while (p < max && text[p] === r.text[p]) p++;
+  let s = 0;
+  while (s < max - p && text[text.length - 1 - s] === r.text[r.text.length - 1 - s]) s++;
+  const at = (offset) => ({ line: from.line + r.text.slice(0, offset).split("\n").length - 1, ch: offset - (r.text.lastIndexOf("\n", offset - 1) + 1) });
+  editor.transaction({
+    changes: [{ from: editor.offsetToPos(base + p), to: editor.offsetToPos(base + text.length - s), text: r.text.slice(p, r.text.length - s) }],
+    selection: { from: at(r.a), to: at(r.b) }
+  });
+}
+
+// src/ai-tags.js
+var AI_ACTIONS = [
+  { id: "research", label: "Research", title: "AI: research this", icon: "telescope" },
+  { id: "wiki", label: "Wiki", title: "AI: write a wiki note about this", icon: "book-open-text" },
+  { id: "task", label: "To-do", title: "AI: add this to my to-do list", icon: "list-todo" },
+  { id: "shopping", label: "Shopping", title: "AI: add this to my shopping list", icon: "shopping-cart" },
+  { id: "ask", label: "Instruction", title: "AI: other instruction...", icon: "sparkles", note: true }
+];
+var SPAN_RE = /<(\/?)span\b([^<>]*)>/gi;
+var ESCAPES = { "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" };
+var UNESCAPES = { "&amp;": "&", "&quot;": '"', "&lt;": "<", "&gt;": ">" };
+var escapeAttr = (s) => String(s || "").replace(/\s+/g, " ").trim().replace(/[&"<>]/g, (c) => ESCAPES[c]);
+var unescapeAttr = (s) => s.replace(/&(?:amp|quot|lt|gt);/g, (e) => UNESCAPES[e]);
+function attr(attrs, name) {
+  const m = new RegExp("(?:^|\\s)" + name + '\\s*=\\s*"([^"]*)"', "i").exec(attrs || "");
+  return m ? unescapeAttr(m[1]) : null;
+}
+function aiTagOf(attrs) {
+  const open = attr(attrs, "data-ai");
+  const done = open === null ? attr(attrs, "data-ai-done") : null;
+  const action = ((open === null ? done : open) || "").trim().toLowerCase();
+  if (!action) return null;
+  return { action, done: open === null, note: attr(attrs, "data-ai-note") || "" };
+}
+function aiOpenTag(action, note) {
+  const n = escapeAttr(note);
+  return `<span data-ai="${action}"${n ? ` data-ai-note="${n}"` : ""}>`;
+}
+function aiSpans(text) {
+  const out = [];
+  const open = [];
+  for (const m of text.matchAll(SPAN_RE)) {
+    const from = m.index;
+    const to = from + m[0].length;
+    if (!m[1]) {
+      open.push({ from, to, tag: aiTagOf(m[2]) });
+      continue;
+    }
+    const o = open.pop();
+    if (o && o.tag) out.push(Object.assign({ open: [o.from, o.to], close: [from, to] }, o.tag));
+  }
+  return out.sort((x, y) => x.open[0] - y.open[0]);
+}
+function aiTagsAt(text, a, b) {
+  return aiSpans(text).filter((s) => a === b ? s.open[0] < a && a < s.close[1] : s.open[0] < b && s.close[1] > a);
+}
+function cutTags(text, a, b, tags) {
+  const cuts = tags.flatMap((s) => [s.open, s.close]).sort((x, y) => y[0] - x[0]);
+  for (const [from, to] of cuts) {
+    text = text.slice(0, from) + text.slice(to);
+    const shift2 = (p) => p >= to ? p - (to - from) : Math.min(p, from);
+    a = shift2(a);
+    b = shift2(b);
+  }
+  return { text, a, b };
+}
+function removeAiTags(text, a, b) {
+  return cutTags(text, a, b, aiTagsAt(text, a, b));
+}
+function toggleAiTag(text, a, b, action, note) {
+  const hit = aiTagsAt(text, a, b);
+  const r = cutTags(text, a, b, hit);
+  if (hit.length && hit.every((s) => !s.done && s.action === action && s.note === (note || ""))) return r;
+  return wrapLines(r.text, r.a, r.b, aiOpenTag(action, note), "</span>");
+}
+function aiLabel(action) {
+  const known = AI_ACTIONS.find((x) => x.id === action);
+  return known ? known.label : action.charAt(0).toUpperCase() + action.slice(1);
+}
+
 // src/syntax-rules.js
 var KEEP = ["formatting-list", "formatting-task", "formatting-hashtag", "formatting-code-block", "formatting-math"];
 function isLineMarker(name) {
@@ -2567,6 +2791,8 @@ function lookOf(name, attrs) {
   if (name === "i" || name === "em") return { class: "cm-em" };
   if (name === "sub") return { class: "onenote-sub" };
   if (name === "sup") return { class: "onenote-sup" };
+  const ai = name === "span" && aiTagOf(attrs);
+  if (ai) return { class: "onenote-ai-tag" + (ai.done ? " is-done" : ""), "data-ai": ai.action };
   const color = styleValue(attrs, "color");
   const bg = styleValue(attrs, "background");
   const style = [color && `color: ${color}`, bg && `background-color: ${bg}`].filter(Boolean).join("; ");
@@ -2588,19 +2814,45 @@ function htmlPairs(text) {
     if (i < 0) continue;
     const o = open[i];
     open.length = i;
-    out.push({ name, open: [o.from, o.to], close: [from, to], look: lookOf(name, o.attrs) });
+    const pair2 = { name, open: [o.from, o.to], close: [from, to], look: lookOf(name, o.attrs) };
+    const ai = name === "span" && aiTagOf(o.attrs);
+    if (ai) pair2.ai = ai;
+    out.push(pair2);
   }
   return out;
 }
 
 // src/syntax.js
 var HIDE = import_view.Decoration.replace({});
+var AiChip = class extends import_view.WidgetType {
+  constructor(ai) {
+    super();
+    this.ai = ai;
+  }
+  eq(other) {
+    return other.ai.action === this.ai.action && other.ai.done === this.ai.done && other.ai.note === this.ai.note;
+  }
+  // Text only, the same as the chip styles.css draws while the cursor is somewhere else
+  // (Obsidian renders the tag itself then).
+  toDOM() {
+    const { action, done, note } = this.ai;
+    const el = document.createElement("span");
+    el.className = "onenote-ai-chip" + (done ? " is-done" : "");
+    el.dataset.ai = action;
+    el.textContent = (done ? "\u2713\xA0" : "") + (note || aiLabel(action));
+    return el;
+  }
+  ignoreEvent() {
+    return false;
+  }
+};
 function build(view) {
   const { state } = view;
   if (!state.field(import_obsidian3.editorLivePreviewField, false)) return { all: import_view.Decoration.none, hidden: import_view.Decoration.none };
   const tree = (0, import_language.syntaxTree)(state);
   const hide = [];
   const marks = [];
+  const chips = [];
   for (const range of view.visibleRanges) {
     const from = state.doc.lineAt(range.from).from;
     const to = state.doc.lineAt(range.to).to;
@@ -2619,7 +2871,9 @@ function build(view) {
       for (const p of htmlPairs(line.text)) {
         const at = line.from + p.open[0];
         if (!/(^|_)tag(_|$)/.test(tree.resolveInner(at, 1).name)) continue;
-        hide.push([at, line.from + p.open[1]], [line.from + p.close[0], line.from + p.close[1]]);
+        if (p.ai) chips.push(import_view.Decoration.replace({ widget: new AiChip(p.ai) }).range(at, line.from + p.open[1]));
+        else hide.push([at, line.from + p.open[1]]);
+        hide.push([line.from + p.close[0], line.from + p.close[1]]);
         if (p.look && p.open[1] < p.close[0]) {
           marks.push(import_view.Decoration.mark({ attributes: p.look }).range(line.from + p.open[1], line.from + p.close[0]));
         }
@@ -2633,8 +2887,8 @@ function build(view) {
     if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
     else merged.push([r[0], r[1]]);
   }
-  const hidden = merged.map((r) => HIDE.range(r[0], r[1]));
-  return { all: import_view.Decoration.set(hidden.concat(marks), true), hidden: import_view.Decoration.set(hidden) };
+  const hidden = merged.map((r) => HIDE.range(r[0], r[1])).concat(chips);
+  return { all: import_view.Decoration.set(hidden.concat(marks), true), hidden: import_view.Decoration.set(hidden, true) };
 }
 var hider = import_view.ViewPlugin.fromClass(class {
   constructor(view) {
@@ -2779,161 +3033,6 @@ var wrapIndent = import_view2.ViewPlugin.fromClass(class {
 
 // src/quickbar.js
 var import_obsidian4 = require("obsidian");
-
-// src/selection-format.js
-var MARK_TAG = /<\/?mark\b[^>]*>/gi;
-var HTML_TAG = /<\/?(?:u|sub|sup|mark|span|font|b|i|s|strong|em)\b[^>]*>/gi;
-var MARK = { open: /<mark\b[^>]*>$/i, close: /^<\/mark>/i, openAt: /^<mark\b[^>]*>/i, closeAt: /<\/mark>$/i };
-var EQ = pair("==", "==");
-var HTML2 = {
-  open: /<(u|sub|sup|mark|span|font|b|i|s|strong|em)\b[^>]*>$/i,
-  close: /^<\/(u|sub|sup|mark|span|font|b|i|s|strong|em)>/i
-};
-var CLEARABLE = [pair("**", "**"), pair("__", "__"), pair("~~", "~~"), EQ, pair("*", "*"), pair("_", "_"), pair("`", "`"), pair("[[", "]]"), HTML2];
-function pair(open, close) {
-  return { open, close };
-}
-function markColor(tag) {
-  const m = /background(?:-color)?\s*:\s*([^;"']+)/i.exec(tag || "");
-  return m ? m[1].trim().toLowerCase() : "";
-}
-function around(text, a, b, p) {
-  const before = text.slice(0, a);
-  const after = text.slice(b);
-  if (typeof p.open === "string") {
-    return before.endsWith(p.open) && after.startsWith(p.close) ? { open: p.open, close: p.close } : null;
-  }
-  const o = p.open.exec(before);
-  const c = p.close.exec(after);
-  return o && c ? { open: o[0], close: c[0] } : null;
-}
-function shrink(text, a, b, p) {
-  const sel = text.slice(a, b);
-  if (typeof p.open === "string") {
-    if (sel.length >= p.open.length + p.close.length && sel.startsWith(p.open) && sel.endsWith(p.close)) {
-      return { a: a + p.open.length, b: b - p.close.length };
-    }
-    return null;
-  }
-  if (!p.openAt) return null;
-  const o = p.openAt.exec(sel);
-  const c = p.closeAt.exec(sel);
-  return o && c && o[0].length + c[0].length <= sel.length ? { a: a + o[0].length, b: b - c[0].length } : null;
-}
-function cut(text, a, b, m) {
-  return {
-    text: text.slice(0, a - m.open.length) + text.slice(a, b) + text.slice(b + m.close.length),
-    a: a - m.open.length,
-    b: b - m.open.length
-  };
-}
-function replaceSelection(text, a, b, inner) {
-  return { text: text.slice(0, a) + inner + text.slice(b), a, b: a + inner.length };
-}
-function toggleWrap(text, a, b, open, close) {
-  const p = pair(open, close);
-  const s = shrink(text, a, b, p);
-  if (s) ({ a, b } = s);
-  const m = around(text, a, b, p);
-  if (m) return cut(text, a, b, m);
-  return { text: text.slice(0, a) + open + text.slice(a, b) + close + text.slice(b), a: a + open.length, b: b + open.length };
-}
-function stripHighlight(text, a, b) {
-  const colors = [];
-  for (let again = true; again; ) {
-    again = false;
-    for (const p of [MARK, EQ]) {
-      const s = shrink(text, a, b, p);
-      if (s) ({ a, b } = s);
-      const m = around(text, a, b, p);
-      if (!m) continue;
-      colors.push(p === MARK ? markColor(m.open) : "");
-      ({ text, a, b } = cut(text, a, b, m));
-      again = true;
-    }
-  }
-  const inner = text.slice(a, b).replace(MARK_TAG, (tag) => {
-    if (tag[1] !== "/") colors.push(markColor(tag));
-    return "";
-  }).replace(/==/g, () => {
-    colors.push("");
-    return "";
-  });
-  return Object.assign(replaceSelection(text, a, b, inner), { colors });
-}
-function removeHighlight(text, a, b) {
-  const r = stripHighlight(text, a, b);
-  return { text: r.text, a: r.a, b: r.b };
-}
-var LINE_PREFIX = /^(?:\s*(?:[-*+]|\d+[.)])\s+(?:\[.\]\s+)?|\s*#{1,6}\s+|\s*>\s?)*/;
-function toggleMark(text, a, b, color) {
-  const r = stripHighlight(text, a, b);
-  const want = color.toLowerCase();
-  if (r.colors.length && r.colors.every((c) => c === want)) return { text: r.text, a: r.a, b: r.b };
-  const open = `<mark style="background: ${color};">`;
-  const close = "</mark>";
-  let first = -1;
-  let last = -1;
-  let out = "";
-  r.text.slice(r.a, r.b).split("\n").forEach((seg, i) => {
-    if (i) out += "\n";
-    const atLineStart = i > 0 || r.a === 0 || r.text[r.a - 1] === "\n";
-    const prefix = atLineStart ? LINE_PREFIX.exec(seg)[0] : "";
-    const body = seg.slice(prefix.length);
-    const core = body.trim();
-    if (!core) {
-      out += seg;
-      return;
-    }
-    const lead = body.length - body.trimStart().length;
-    out += prefix + body.slice(0, lead) + open;
-    if (first < 0) first = out.length;
-    out += core;
-    last = out.length;
-    out += close + body.slice(lead + core.length);
-  });
-  if (first < 0) return { text: r.text, a: r.a, b: r.b };
-  return { text: r.text.slice(0, r.a) + out + r.text.slice(r.b), a: r.a + first, b: r.a + last };
-}
-function plainText(s) {
-  return s.replace(HTML_TAG, "").replace(/\[\[(?:[^\]|\n]*\|)?([^\]\n]*)\]\]/g, "$1").replace(/(?<!!)\[([^\]\n]*)\]\([^)\n]*\)/g, "$1").replace(/(\*\*|__|~~|==)/g, "").replace(/(?<![\w*\\])[*_](\S(?:[^\n]*?\S)?)[*_](?![\w*])/g, "$1");
-}
-function clearFormatting(text, a, b) {
-  for (let again = true; again; ) {
-    again = false;
-    for (const p of CLEARABLE) {
-      const m = around(text, a, b, p);
-      if (!m) continue;
-      ({ text, a, b } = cut(text, a, b, m));
-      again = true;
-      break;
-    }
-  }
-  return replaceSelection(text, a, b, plainText(text.slice(a, b)));
-}
-function editSelection(editor, fn) {
-  const from = editor.getCursor("from");
-  const to = editor.getCursor("to");
-  const start = { line: from.line, ch: 0 };
-  const end = { line: to.line, ch: editor.getLine(to.line).length };
-  const text = editor.getRange(start, end);
-  const base = editor.posToOffset(start);
-  const r = fn(text, editor.posToOffset(from) - base, editor.posToOffset(to) - base);
-  if (!r) return;
-  if (r.text === text) return editor.setSelection(editor.offsetToPos(base + r.a), editor.offsetToPos(base + r.b));
-  const max = Math.min(text.length, r.text.length);
-  let p = 0;
-  while (p < max && text[p] === r.text[p]) p++;
-  let s = 0;
-  while (s < max - p && text[text.length - 1 - s] === r.text[r.text.length - 1 - s]) s++;
-  const at = (offset) => ({ line: from.line + r.text.slice(0, offset).split("\n").length - 1, ch: offset - (r.text.lastIndexOf("\n", offset - 1) + 1) });
-  editor.transaction({
-    changes: [{ from: editor.offsetToPos(base + p), to: editor.offsetToPos(base + text.length - s), text: r.text.slice(p, r.text.length - s) }],
-    selection: { from: at(r.a), to: at(r.b) }
-  });
-}
-
-// src/quickbar.js
 var HIGHLIGHTS = [
   { name: "Yellow", color: "#FFF3A3A6" },
   { name: "Green", color: "#BBFABBA6" },
@@ -2946,6 +3045,25 @@ var HIGHLIGHTS = [
 var toggle = (command, open, close) => (plugin, editor) => {
   if (!command || !plugin.exec(command)) editSelection(editor, (t, a, b) => toggleWrap(t, a, b, open, close));
 };
+function aiTagsOfSelection(editor) {
+  const from = editor.getCursor("from");
+  const to = editor.getCursor("to");
+  const start = { line: from.line, ch: 0 };
+  const text = editor.getRange(start, { line: to.line, ch: editor.getLine(to.line).length });
+  const base = editor.posToOffset(start);
+  return aiTagsAt(text, editor.posToOffset(from) - base, editor.posToOffset(to) - base);
+}
+async function aiTagSelection(plugin, editor, action) {
+  const on = aiTagsOfSelection(editor);
+  if (on.length && on.every((t) => !t.done && t.action === action.id)) return editSelection(editor, removeAiTags);
+  if (!editor.getSelection().trim()) return void new import_obsidian4.Notice("Select the text the AI should work on first.");
+  let note = "";
+  if (action.note) {
+    note = await plugin.askText("Instruction for the AI", "", "Tag for the AI");
+    if (!note) return;
+  }
+  editSelection(editor, (t, a, b) => toggleAiTag(t, a, b, action.id, note));
+}
 var QUICK_BAR_ACTIONS = [
   { type: "button", id: "bold", icon: "bold", title: "Bold", run: toggle("editor:toggle-bold", "**", "**") },
   { type: "button", id: "italic", icon: "italic", title: "Italic", run: toggle("editor:toggle-italics", "*", "*") },
@@ -2956,7 +3074,9 @@ var QUICK_BAR_ACTIONS = [
   { type: "sep" },
   { type: "button", id: "link", icon: "link", title: "Make internal link", run: toggle(null, "[[", "]]") },
   { type: "button", id: "copy", icon: "copy", title: "Copy", run: (plugin, editor) => navigator.clipboard.writeText(editor.getSelection()) },
-  { type: "button", id: "clear", icon: "eraser", title: "Clear formatting", run: (plugin, editor) => editSelection(editor, clearFormatting) }
+  { type: "button", id: "clear", icon: "eraser", title: "Clear formatting", run: (plugin, editor) => editSelection(editor, clearFormatting) },
+  { type: "sep", ai: true },
+  { type: "ai" }
 ];
 var GAP = 8;
 var QuickBar = class {
@@ -2979,7 +3099,14 @@ var QuickBar = class {
     };
     for (const a of QUICK_BAR_ACTIONS) {
       if (a.type === "sep") {
-        bar.createDiv("onenote-quick-bar-sep");
+        bar.createDiv("onenote-quick-bar-sep" + (a.ai ? " is-ai" : ""));
+      } else if (a.type === "ai") {
+        for (const x of AI_ACTIONS) {
+          const b = button("onenote-quick-bar-btn is-ai", x.title, (plugin, editor) => aiTagSelection(plugin, editor, x));
+          b.dataset.ai = x.id;
+          b.setAttribute("aria-pressed", "false");
+          (0, import_obsidian4.setIcon)(b, x.icon);
+        }
       } else if (a.type === "swatches") {
         for (const h of HIGHLIGHTS) {
           const dot = button("onenote-quick-bar-swatch", h.name + " highlight", (plugin, editor) => editSelection(editor, (t, x, y) => toggleMark(t, x, y, h.color)));
@@ -3043,6 +3170,15 @@ var QuickBar = class {
     const bottom = end ? Math.min(end.bottom, page.bottom) : page.bottom;
     const oneLine = start && end && Math.abs(start.top - end.top) < 2;
     const centre = oneLine ? (start.left + end.right) / 2 : (text.left + text.right) / 2;
+    const ai = !!this.plugin.settings.aiTags;
+    const tags = ai ? aiTagsOfSelection(editor).filter((t) => !t.done) : [];
+    bar.querySelectorAll(".is-ai").forEach((el) => {
+      el.toggle(ai);
+      if (!el.dataset.ai) return;
+      const on = tags.length > 0 && tags.every((t) => t.action === el.dataset.ai);
+      el.toggleClass("is-active", on);
+      el.setAttribute("aria-pressed", String(on));
+    });
     bar.show();
     const w = bar.offsetWidth;
     const h = bar.offsetHeight;
@@ -3231,6 +3367,8 @@ var DEFAULT_SETTINGS = {
   // with hidden syntax: notes that open in Source mode switch to Live Preview
   quickBar: true,
   // floating toolbar above selected text
+  aiTags: true,
+  // Quick Bar buttons that tag the selection for the Second Brain AI
   codeWrapIndent: true,
   // wrapped code-block lines start under the first word of their line
   oneNoteHotkeys: false,
@@ -3794,7 +3932,11 @@ var OneNoteSettingTab = class extends import_obsidian5.PluginSettingTab {
       s.syntaxGuard = v;
       await p.persist();
     }));
-    new import_obsidian5.Setting(el).setName("Quick Bar").setDesc('A small toolbar above selected text: bold, italic, strikethrough, highlight colours, link, copy, clear formatting. Also the command "Toggle Quick Bar".').addToggle((t) => t.setValue(s.quickBar).onChange((v) => p.setQuickBar(v)));
+    new import_obsidian5.Setting(el).setName("Quick Bar").setDesc('A small toolbar above selected text: bold, italic, strikethrough, highlight colours, link, copy, clear formatting, and the AI tags below. Also the command "Toggle Quick Bar".').addToggle((t) => t.setValue(s.quickBar).onChange((v) => p.setQuickBar(v)));
+    new import_obsidian5.Setting(el).setName("AI tags").setDesc("Adds buttons to the Quick Bar that tag the selected text with an instruction for your Second Brain AI: research this, write a wiki note, add to my to-do list, add to my shopping list, or an instruction of your own. The tag is stored in the note; your AI picks it up on its next run. Nothing is sent anywhere by this plugin.").addToggle((t) => t.setValue(s.aiTags).onChange(async (v) => {
+      s.aiTags = v;
+      await p.persist();
+    }));
     new import_obsidian5.Setting(el).setName("Indent wrapped code lines").setDesc('In a code block, a long line that wraps continues under the first word of its line, past its tabs and a list number like "3.", instead of at the left edge. Only the look changes, not the text. Also the command "Toggle wrapped-line indent in code blocks".').addToggle((t) => t.setValue(s.codeWrapIndent).onChange((v) => p.setCodeWrapIndent(v)));
     new import_obsidian5.Setting(el).setName("Pages").setHeading();
     new import_obsidian5.Setting(el).setName("New page name").addText((t) => t.setValue(s.newPageName).onChange(async (v) => {
@@ -4735,6 +4877,10 @@ var OneNotePlugin = class extends import_obsidian5.Plugin {
       editor.focus();
     }
   }
+  /** Asks for one line of text; resolves to null when cancelled. */
+  askText(title, value, cta) {
+    return promptText(this.app, title, value, cta);
+  }
   // Run a built-in Obsidian editor command, falling back to our own implementation.
   cmd(id, fallback) {
     return this.withEditor((e) => {
@@ -4833,6 +4979,9 @@ var OneNotePlugin = class extends import_obsidian5.Plugin {
       await this.setQuickBar(!this.settings.quickBar);
       new import_obsidian5.Notice(this.settings.quickBar ? "Quick Bar on" : "Quick Bar off");
     });
+    for (const a of AI_ACTIONS) {
+      run("ai-tag-" + a.id, "AI tag: " + a.title.replace(/^AI: /, "").replace(/\.+$/, ""), () => this.edit((e) => aiTagSelection(this, e, a)));
+    }
     run("toggle-code-wrap-indent", "Toggle wrapped-line indent in code blocks", async () => {
       await this.setCodeWrapIndent(!this.settings.codeWrapIndent);
       new import_obsidian5.Notice(this.settings.codeWrapIndent ? "Wrapped code lines indented" : "Wrapped code lines start at the left edge");

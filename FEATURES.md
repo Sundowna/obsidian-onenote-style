@@ -4,7 +4,7 @@ What OneNote Style does, one line per feature. Each line names the tests that pr
 Sessions: read this before changing anything; never delete a line without the user's OK.
 Run the proof with `npm test` (unit) and `npm run test:e2e` (real Obsidian).
 
-This ledger was started on 2026-11-25 and so far covers the tab-row strip and the Quick Bar.
+This ledger was started on 2026-11-25 and so far covers the tab-row strip, the Quick Bar and AI tags.
 The rest of the plugin (ribbon tabs and groups, customise mode, note tags, subpages,
 notebooks, section tabs, settings, commands) still has to be inventoried here.
 
@@ -23,7 +23,21 @@ Code: `src/quickbar.js` (the bar; buttons in `QUICK_BAR_ACTIONS`, colours in `HI
 - F-009 Colour dots write `<mark style="background: #FFF3A3A6;">text</mark>`, the Highlightr plugin's format. The same colour again removes it, another colour replaces it (also a plain `==highlight==`), nothing nests; over several lines each line gets its own highlight and list markers, checkboxes, heading and quote markers stay outside. No colour removes every highlight, plain and coloured — `editing.e2e.mjs: "colours: on, same colour off, another colour replaces, \"No colour\" removes"`, `editing.test.js: "toggleMark: …"` (three tests), `"removeHighlight: plain, coloured, nested and several parts"`, `"markColor reads the background of a mark tag"`
 - F-010 Clear formatting strips bold, italic, strikethrough, highlight, links (keeping their text) and the HTML tags u, sub, sup, mark, span, font, b, i, s, strong, em from the selection and from directly around it, and inline-code backticks directly around it; snake_case and plain stars stay — `editing.e2e.mjs: "\"Clear formatting\" also removes the hidden markers around the selection"`, `editing.test.js: "clearFormatting: markers around and inside the selection"`, `"plainText keeps snake_case and plain stars"`
 - F-011 Copy puts the selected text on the clipboard — `table.e2e.mjs: "\"Clear formatting\" and \"Copy\" in a cell"`
-- F-012 In a table cell (Live Preview) the bar sits right above the selected text, centred on it, and every button works as in a normal line: toggles off again, selection and bar stay (2.4.5, 2.4.6) — `table.e2e.mjs` (all 8 tests)
+- F-012 In a table cell (Live Preview) the bar sits right above the selected text, centred on it, and every button works as in a normal line: toggles off again, selection and bar stay (2.4.5, 2.4.6) — `table.e2e.mjs` (its 8 tests without an F- number)
 - F-013 On by default. Off and on with the **Quick Bar** button in the Editing group on the Home tab (stays pressed while on), the command **Toggle Quick Bar** (notice "Quick Bar on" / "Quick Bar off") and the switch under Settings → Editing; turning it off hides the bar — `editing.e2e.mjs: "\"Toggle Quick Bar\" turns it off and on"`, `states.e2e.mjs` (pressed state), `state.test.js`, `editing.test.js: "the Editing group is in the default layout and is added once to an older saved layout"`. No test yet: the settings switch, the notice
+
+## AI tags
+Code: `src/ai-tags.js` (the list `AI_ACTIONS`, tagging), `src/quickbar.js` (the buttons, after the formatting buttons of F-007), `src/syntax.js` and `styles.css` (the chip).
+- F-014 With text selected, the Quick Bar shows five AI buttons (Research, Wiki, To-do, Shopping, Other instruction); a click wraps the selection in `<span data-ai="...">`, keeps it selected and shows the button pressed; the same button again takes the tag off, another one replaces it, and tags never nest — `aitags.e2e.mjs: F-014`, `ai-tags.test.js`
+- F-015 A tag shows as a chip in front of dotted-underlined text and never as HTML, whether the cursor is in it or not (syntax hidden); a tag the AI marked `data-ai-done` shows a grey chip with a tick — `aitags.e2e.mjs: F-015`, `ai-tags.test.js`
+- F-016 A selection over several lines gets one tag per line, behind bullets and checkboxes — `aitags.e2e.mjs: F-016`, `ai-tags.test.js`
+- F-017 "Other instruction..." asks for one line of text and stores it, HTML-escaped, in `data-ai-note`; the chip shows that line; cancelling tags nothing — `aitags.e2e.mjs: F-017`, `ai-tags.test.js`
+- F-018 Each instruction is also a command ("AI tag: ..."); without a selection it changes nothing and says to select text first — `aitags.e2e.mjs: F-018`
+- F-019 The setting "AI tags" removes the AI buttons from the Quick Bar and leaves the formatting buttons — `aitags.e2e.mjs: F-019`
+- F-020 Reading view shows tags too, with the same chip — `aitags.e2e.mjs: F-020`
+- F-021 "Clear formatting" also takes an AI tag off; coloured `<span>` text inside a tag is left alone when the tag is removed — `ai-tags.test.js`
+- F-022 In a table cell an AI button tags the selected word, shows pressed, and keeps the selection and the Quick Bar; another button replaces the tag, the same one takes it off — `table.e2e.mjs: F-022`
+- F-023 A tagged word in a table cell shows its chip and underline and never HTML, with the cursor in the cell and after leaving it — `table.e2e.mjs: F-023`
+- F-024 "Other instruction..." in a table cell stores the typed line in the tag of the selected word — `table.e2e.mjs: F-024`
 
 ## Removed

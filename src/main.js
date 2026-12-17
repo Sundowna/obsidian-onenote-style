@@ -26,7 +26,8 @@ import { isSyncCommand, syncingCommands } from './ribbon/state.js';
 import { groupUnderParents } from './subpages.js';
 import { hideSyntax } from './syntax.js';
 import { wrapIndent } from './wrap-indent.js';
-import { QuickBar } from './quickbar.js';
+import { QuickBar, aiTagSelection } from './quickbar.js';
+import { AI_ACTIONS } from './ai-tags.js';
 import { editSelection, clearFormatting, plainText } from './selection-format.js';
 
 const NOTEBOOKS_VIEW = 'onenote-notebooks';
@@ -125,6 +126,7 @@ const DEFAULT_SETTINGS = {
   hideSyntax: true, // Live Preview never shows Markdown syntax, not even on the cursor line
   syntaxGuard: true, // with hidden syntax: notes that open in Source mode switch to Live Preview
   quickBar: true, // floating toolbar above selected text
+  aiTags: true, // Quick Bar buttons that tag the selection for the Second Brain AI
   codeWrapIndent: true, // wrapped code-block lines start under the first word of their line
   oneNoteHotkeys: false, // OneNote's keyboard shortcuts are opt-in (Obsidian's guideline: no default hotkeys)
   pageFont: 'Calibri, Carlito, "Segoe UI", sans-serif',
@@ -689,8 +691,11 @@ class OneNoteSettingTab extends PluginSettingTab {
       .setDesc('While syntax is hidden, a note that opens in Source mode switches to Live Preview, so you never land in raw Markdown by accident. The Source Mode button still shows the Markdown when you want it, until you open another note.')
       .addToggle((t) => t.setValue(s.syntaxGuard).onChange(async (v) => { s.syntaxGuard = v; await p.persist(); }));
     new Setting(el).setName('Quick Bar')
-      .setDesc('A small toolbar above selected text: bold, italic, strikethrough, highlight colours, link, copy, clear formatting. Also the command "Toggle Quick Bar".')
+      .setDesc('A small toolbar above selected text: bold, italic, strikethrough, highlight colours, link, copy, clear formatting, and the AI tags below. Also the command "Toggle Quick Bar".')
       .addToggle((t) => t.setValue(s.quickBar).onChange((v) => p.setQuickBar(v)));
+    new Setting(el).setName('AI tags')
+      .setDesc('Adds buttons to the Quick Bar that tag the selected text with an instruction for your Second Brain AI: research this, write a wiki note, add to my to-do list, add to my shopping list, or an instruction of your own. The tag is stored in the note; your AI picks it up on its next run. Nothing is sent anywhere by this plugin.')
+      .addToggle((t) => t.setValue(s.aiTags).onChange(async (v) => { s.aiTags = v; await p.persist(); }));
     new Setting(el).setName('Indent wrapped code lines')
       .setDesc('In a code block, a long line that wraps continues under the first word of its line, past its tabs and a list number like "3.", instead of at the left edge. Only the look changes, not the text. Also the command "Toggle wrapped-line indent in code blocks".')
       .addToggle((t) => t.setValue(s.codeWrapIndent).onChange((v) => p.setCodeWrapIndent(v)));
@@ -1702,6 +1707,9 @@ class OneNotePlugin extends Plugin {
     }
   }
 
+  /** Asks for one line of text; resolves to null when cancelled. */
+  askText(title, value, cta) { return promptText(this.app, title, value, cta); }
+
   // Run a built-in Obsidian editor command, falling back to our own implementation.
   cmd(id, fallback) {
     return this.withEditor((e) => { if (!this.exec(id) && fallback) fallback(e); });
@@ -1811,6 +1819,9 @@ class OneNotePlugin extends Plugin {
       await this.setQuickBar(!this.settings.quickBar);
       new Notice(this.settings.quickBar ? 'Quick Bar on' : 'Quick Bar off');
     });
+    for (const a of AI_ACTIONS) {
+      run('ai-tag-' + a.id, 'AI tag: ' + a.title.replace(/^AI: /, '').replace(/\.+$/, ''), () => this.edit((e) => aiTagSelection(this, e, a)));
+    }
     run('toggle-code-wrap-indent', 'Toggle wrapped-line indent in code blocks', async () => {
       await this.setCodeWrapIndent(!this.settings.codeWrapIndent);
       new Notice(this.settings.codeWrapIndent ? 'Wrapped code lines indented' : 'Wrapped code lines start at the left edge');

@@ -784,7 +784,7 @@ describe('ribbon', () => {
       return out;
     });
 
-    it('every icon colour and every brand logo keeps at least 3:1 contrast, in light and in dark mode', async () => {
+    it('F-025 every icon colour and every brand logo keeps at least 3:1 contrast, in light and in dark mode', async () => {
       // one probe button per colour and per brand logo, in a group of their own
       await withPlugin((plugin) => {
         const colors = ['accent', 'red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'purple', 'pink'];

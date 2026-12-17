@@ -4,9 +4,10 @@ What OneNote Style does, one line per feature. Each line names the tests that pr
 Sessions: read this before changing anything; never delete a line without the user's OK.
 Run the proof with `npm test` (unit) and `npm run test:e2e` (real Obsidian).
 
-This ledger was started on 2026-11-25 and so far covers the tab-row strip, the Quick Bar and AI tags.
-The rest of the plugin (ribbon tabs and groups, customise mode, note tags, subpages,
-notebooks, section tabs, settings, commands) still has to be inventoried here.
+This ledger was started on 2026-11-25 and so far covers the tab-row strip, the Quick Bar, AI tags,
+the ribbon's icon contrast and subpages in the file explorer. The rest of the plugin (ribbon tabs
+and groups, customise mode, note tags, the rest of subpages, notebooks, section tabs, settings,
+commands) still has to be inventoried here.
 
 ## Tab row and window
 - F-001 Auto-collapse on and ribbon folded: a click on the empty part of the tab row opens the ribbon on the tab that was open; with auto-collapse off it does nothing — `ribbon.e2e.mjs: F-001`, `windowdrag.e2e.mjs: F-001`, `titlebar.test.js`
@@ -39,5 +40,13 @@ Code: `src/ai-tags.js` (the list `AI_ACTIONS`, tagging), `src/quickbar.js` (the 
 - F-022 In a table cell an AI button tags the selected word, shows pressed, and keeps the selection and the Quick Bar; another button replaces the tag, the same one takes it off — `table.e2e.mjs: F-022`
 - F-023 A tagged word in a table cell shows its chip and underline and never HTML, with the cursor in the cell and after leaving it — `table.e2e.mjs: F-023`
 - F-024 "Other instruction..." in a table cell stores the typed line in the tag of the selected word — `table.e2e.mjs: F-024`
+
+## Ribbon icons
+Code: `styles.css` (icon colours, `--onr-ink`).
+- F-025 Every icon colour (accent and the eight palette colours) and every product logo keeps at least 3:1 contrast against the ribbon, in light and in dark mode — `ribbon.e2e.mjs: F-025`
+
+## Subpages
+Code: `styles.css` (subpages in the sidebar file lists).
+- F-026 In Obsidian's file explorer a subpage's text starts 18px (level 1) or 34px (level 2) to the right of a plain note's in the same folder, with a visible L just in front of it; also with a theme or CSS snippet that restyles the explorer's rows (the Test vault's `brain-explorer`) — `subpages.e2e.mjs: F-026`
 
 ## Removed

@@ -89,26 +89,54 @@ describe('subpages', () => {
     await shot('subpages-notebook-navigator');
   });
 
-  it('subpages are indented and marked with an L in Obsidian\'s file explorer tree', async () => {
+  it('F-026 subpages are indented and marked with an L in Obsidian\'s file explorer tree', async () => {
     await withPlugin((plugin, app) => { app.commands.executeCommandById('file-explorer:open'); app.commands.executeCommandById('file-explorer:reveal-active-file'); });
     await browser.waitUntil(async () => (await browser.execute(() => document.querySelectorAll('.nav-file-title[data-onenote-sub]').length)) >= 3, { timeout: 8000 });
-    const rows = await browser.execute(() => Array.from(document.querySelectorAll('.nav-file-title[data-path]')).map((el) => {
+    // What a person sees: where each row's text starts, and whether an L is drawn in front of
+    // it, unclipped and not masked into something else. Measured with the Test vault's
+    // explorer snippet (file icons, stripes) on and off: a theme or snippet that restyles the
+    // row's text box must not take the indent or the L away.
+    const measure = () => browser.execute(() => Array.from(document.querySelectorAll('.nav-file-title[data-path]')).map((el) => {
       const c = el.querySelector('.nav-file-title-content');
-      const mark = getComputedStyle(c, '::before');
-      return {
-        name: el.dataset.path.split('/').pop(),
-        sub: el.getAttribute('data-onenote-sub'),
-        indent: parseFloat(getComputedStyle(c).paddingLeft),
-        mark: mark.borderLeftStyle,
-        // the L must lie inside the row's box, or the explorer clips it away
-        markInside: mark.borderLeftStyle === 'solid' ? parseFloat(mark.left) >= 0 && parseFloat(mark.left) + parseFloat(mark.width) <= parseFloat(getComputedStyle(c).paddingLeft) : null,
-      };
+      const walker = document.createTreeWalker(c, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.textContent.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) });
+      const range = document.createRange();
+      range.selectNodeContents(walker.nextNode());
+      const textX = range.getBoundingClientRect().left;
+      const rowBox = el.getBoundingClientRect();
+      const m = getComputedStyle(el, '::before');
+      let markInside = null;
+      if (m.borderLeftStyle === 'solid') {
+        // the L is the first item of the row, right after the row's own padding
+        const left = rowBox.left + el.clientLeft + parseFloat(getComputedStyle(el).paddingLeft) + parseFloat(m.marginLeft);
+        const top = rowBox.top + (rowBox.height - parseFloat(m.height)) / 2;
+        let clipLeft = -Infinity;
+        for (let a = el; a && !a.classList.contains('workspace-leaf-content'); a = a.parentElement) {
+          if (getComputedStyle(a).overflowX !== 'visible') clipLeft = Math.max(clipLeft, a.getBoundingClientRect().left);
+        }
+        markInside = m.webkitMaskImage === 'none' && left >= clipLeft && left + parseFloat(m.width) <= textX
+          && top >= rowBox.top && top + parseFloat(m.height) <= rowBox.bottom;
+      }
+      return { name: el.dataset.path.split('/').pop(), sub: el.getAttribute('data-onenote-sub'), textX, mark: m.borderLeftStyle, markInside };
     }));
-    const row = (name) => rows.find((r) => r.name === name);
-    expect(row('Sample.md')).toEqual({ name: 'Sample.md', sub: null, indent: 0, mark: 'none', markInside: null });
-    expect(row('Untitled Page.md')).toEqual({ name: 'Untitled Page.md', sub: '1', indent: 18, mark: 'solid', markInside: true });
-    expect(row('Untitled Page 2.md')).toEqual({ name: 'Untitled Page 2.md', sub: '2', indent: 34, mark: 'solid', markInside: true });
-    await shot('subpages-file-explorer');
+    const snippet = 'brain-explorer';
+    const hasSnippet = await withPlugin((plugin, app, s) => app.customCss.enabledSnippets.has(s), snippet);
+    try {
+      for (const on of hasSnippet ? [true, false] : [false]) {
+        await withPlugin((plugin, app, s, v) => app.customCss.setCssEnabledStatus(s, v), snippet, on);
+        await pause(400);
+        const rows = await measure();
+        const row = (name) => rows.find((r) => r.name === name);
+        const base = row('Sample.md').textX;
+        const view = (r) => ({ snippet: on, name: r.name, sub: r.sub, indent: Math.round(r.textX - base), mark: r.mark, markInside: r.markInside });
+        expect(view(row('Sample.md'))).toEqual({ snippet: on, name: 'Sample.md', sub: null, indent: 0, mark: 'none', markInside: null });
+        expect(view(row('Second page.md'))).toEqual({ snippet: on, name: 'Second page.md', sub: null, indent: 0, mark: 'none', markInside: null });
+        expect(view(row('Untitled Page.md'))).toEqual({ snippet: on, name: 'Untitled Page.md', sub: '1', indent: 18, mark: 'solid', markInside: true });
+        expect(view(row('Untitled Page 2.md'))).toEqual({ snippet: on, name: 'Untitled Page 2.md', sub: '2', indent: 34, mark: 'solid', markInside: true });
+        await shot(on ? 'subpages-file-explorer-snippet' : 'subpages-file-explorer');
+      }
+    } finally {
+      await withPlugin((plugin, app, s, v) => app.customCss.setCssEnabledStatus(s, v), snippet, hasSnippet);
+    }
   });
 
   it('in the file explorer subpages sit under their parent, and the sort order applies within each level', async () => {

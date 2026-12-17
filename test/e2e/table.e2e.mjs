@@ -153,7 +153,7 @@ describe('quick bar in a table', () => {
     };
   });
 
-  it('F-013 AI tag in a cell: on (button pressed, selection and bar kept), another replaces it, the same one takes it off', async () => {
+  it('F-022 AI tag in a cell: on (button pressed, selection and bar kept), another replaces it, the same one takes it off', async () => {
     await selectWord('Manager');
     await press('[data-ai="research"]');
     expect(await row()).toBe(REST[0] + TAG('research') + REST[1]);
@@ -173,7 +173,7 @@ describe('quick bar in a table', () => {
     expect(await bar()).not.toBeNull();
   });
 
-  it('F-014 a tagged word in a cell shows its chip and underline, never HTML, with the cursor in the cell and after leaving it', async () => {
+  it('F-023 a tagged word in a cell shows its chip and underline, never HTML, with the cursor in the cell and after leaving it', async () => {
     await selectWord('Manager');
     await press('[data-ai="shopping"]');
     const inCell = await shownInTable();
@@ -191,7 +191,7 @@ describe('quick bar in a table', () => {
     expect(await row()).toBe(REST[0] + TAG('shopping') + REST[1]);
   });
 
-  it('F-015 "Other instruction" in a cell: the typed line lands in the tag of the selected word', async () => {
+  it('F-024 "Other instruction" in a cell: the typed line lands in the tag of the selected word', async () => {
     await selectWord('Manager');
     await press('[data-ai="ask"]');
     await (await browser.$('.modal .onenote-prompt-input')).setValue('who owns this');
